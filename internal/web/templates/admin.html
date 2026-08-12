@@ -104,9 +104,13 @@
 										<ul class="db-list">
 											{{range $app := $u.Apps}}
 												<li>
-													<code>{{$app}}</code>
-													<a class="link-quiet" href="/admin/instances/{{$u.Username}}/{{$app}}/export"
-														download>export<span class="sr-only"> {{$app}} database for {{$u.Username}}</span></a>
+													<code>{{$app.Name}}</code>
+													{{if $app.ExportURL}}
+														<a class="link-quiet" href="{{$app.ExportURL}}"
+															download>export<span class="sr-only"> {{$app.Name}} database for {{$u.Username}}</span></a>
+													{{else}}
+														<span class="muted">no database</span>
+													{{end}}
 												</li>
 											{{end}}
 										</ul>

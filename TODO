@@ -1,4 +1,5 @@
-- [ ]
+- [ ] Bump the internal version and remove the other VERSION file
+- [ ] Begin `docs/improvments/static-kind-expansion.md`
 
 Ensure for each change:
 

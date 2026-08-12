@@ -104,12 +104,33 @@ import sqlite3;c=sqlite3.connect('ex.db');print(','.join(r[0] for r in c.execute
 is "self-export works" "$(code -b j2.txt $B/apps/readerr/export)" "200"
 is "non-admin cannot export another user" "$(code -b j2.txt $B/admin/instances/kieran/readerr/export)" "403"
 
+echo "── a static app: no process, no database, no dead links ──"
+# The frontend-only kind. Everything asserted here is the ABSENCE of the sync
+# machinery, which is the part that rots silently because nothing else looks at
+# it. A static app that starts offering a database download is the regression.
+is "kieran adds a static app" "$(add j1.txt local-sync-template)" "303"
+SAPP=$(curl -s -b j1.txt -H 'Sec-Fetch-Mode: navigate' $B/kieran/local-sync-template/)
+hasnt "sentinel rewritten in the static app too" "$SAPP" '__MUX__'
+has "static app carries the tenant prefix" "$SAPP" '/kieran/local-sync-template/'
+is "inner route serves" "$(code -b j1.txt $B/kieran/local-sync-template/editor/)" "200"
+is "no database to download" "$(code -b j1.txt $B/apps/local-sync-template/export)" "404"
+is "admin export refuses it as well" "$(code -b j1.txt $B/admin/instances/kieran/local-sync-template/export)" "404"
+is "no logs either" "$(code -b j1.txt $B/apps/local-sync-template/logs)" "404"
+SDASH=$(curl -s -b j1.txt $B/)
+hasnt "dashboard offers no download link for it" "$SDASH" '/apps/local-sync-template/export'
+has "dashboard says it has no database" "$SDASH" 'no database'
+
 echo "── PWA assets are readable without a session ─────────────"
 # A browser fetches <link rel="manifest"> with credentials OMITTED, so these
 # must answer anonymously or every app is permanently un-installable.
-for f in manifest.webmanifest icon.svg favicon.svg favicon.ico icon-maskable.svg; do
+for f in manifest.webmanifest icon.svg favicon.ico icon-maskable.svg; do
   is "anonymous $f" "$(code $B/kieran/readerr/$f)" "200"
 done
+# Only the files the app actually ships. A name on the allowlist that this app
+# does not build (readerr has icon.svg, not favicon.svg) must fall through to
+# the normal auth path rather than become a hole — ServePublicAsset returns
+# false when the file is not there.
+is "an allowlisted name the app does not ship is not public" "$(code $B/kieran/readerr/favicon.svg)" "401"
 is "manifest declares the right type" "$(curl -s -o /dev/null -w '%{content_type}' $B/kieran/readerr/manifest.webmanifest)" "application/manifest+json"
 is "the app shell is still behind auth" "$(code -H 'Sec-Fetch-Mode: navigate' $B/kieran/readerr/)" "303"
 is "the API is still behind auth" "$(code -H 'Sec-Fetch-Mode: cors' "$B/kieran/readerr/sync/pull?since=0")" "401"
@@ -128,7 +149,7 @@ echo "── log viewer ──────────────────�
 is "owner can read their own logs" "$(code -b j1.txt $B/apps/readerr/logs)" "200"
 has "log lines rendered" "$(curl -s -b j1.txt $B/apps/readerr/logs)" 'class="logline'
 has "structured level extracted" "$(curl -s -b j1.txt $B/apps/readerr/logs)" 'logline__level'
-is "a static app has no log page" "$(code -b j1.txt $B/apps/nosuchapp/logs)" "404"
+is "an unknown app has no log page" "$(code -b j1.txt $B/apps/nosuchapp/logs)" "404"
 is "another user cannot read them" "$(code -b j2.txt $B/admin/instances/kieran/readerr/logs)" "403"
 is "an admin can" "$(code -b j1.txt $B/admin/instances/alex/readerr/logs)" "200"
 is "logs need a session" "$(code $B/apps/readerr/logs)" "303"

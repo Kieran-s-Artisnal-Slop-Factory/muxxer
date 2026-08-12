@@ -28,6 +28,9 @@ type installedApp struct {
 	// ExploreURL opens this app's database in the snapshot viewer. Only set
 	// for apps that have a database to explore.
 	ExploreURL string
+	// ExportURL downloads this instance's database. Empty for a static app,
+	// which has none — see the kind switch in HandleRoot.
+	ExportURL string
 	// Build and BuildTitle are the version/commit badge and its hover tooltip,
 	// from the build.json muxbuild wrote. Empty Build means no badge is shown.
 	Build      string
@@ -100,11 +103,15 @@ func (s *Server) HandleRoot(w http.ResponseWriter, r *http.Request) {
 			Added:       in.CreatedAt.Local().Format("2 Jan 2006"),
 			Size:        humanBytes(instanceDBBytes(s.cfg, u.Username, app)),
 		}
-		// A static app has no child process, so it has nothing to log and no
-		// database to size. Offering the links anyway would be two dead ends.
+		// A static app has no child process and no database, so it has nothing
+		// to log, nothing to explore and nothing to download. Offering those
+		// links anyway would be three dead ends — and "Download data" is the
+		// worst of them, because it reads as "your data is safe, here it is"
+		// right up until it 404s.
 		if app.Kind == config.KindSync {
 			card.LogsURL = "/apps/" + app.Name + "/logs"
 			card.ExploreURL = "/tools/sqlite?app=" + url.QueryEscape(app.Name)
+			card.ExportURL = "/apps/" + app.Name + "/export"
 		} else {
 			card.Size = "no database"
 		}
@@ -200,6 +207,15 @@ func (s *Server) HandleExportOwn(w http.ResponseWriter, r *http.Request) {
 	app, ok := s.cfg.App(r.PathValue("app"))
 	if !ok {
 		s.fail(w, r, http.StatusNotFound, "No such app.")
+		return
+	}
+	// The dashboard does not offer this link for a static app, but the URL is
+	// guessable and the route is not kind-aware. Say what is true here rather
+	// than letting it reach the exporter, where DBFile is "" for a static app
+	// and the failure surfaces as either a puzzling 404 about an instance that
+	// has "never been opened" or a 500 from vacuuming a directory.
+	if app.Kind != config.KindSync {
+		s.fail(w, r, http.StatusNotFound, app.Title+" keeps everything in your browser — there is no database on the server to download.")
 		return
 	}
 	has, err := s.store.HasInstance(r.Context(), u.ID, app.Name)

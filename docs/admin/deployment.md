@@ -137,11 +137,13 @@ docker buildx build --platform linux/amd64,linux/arm64 -t youruser/muxxerr:dev .
 ```
 
 For a **reproducible** image, check the submodules out on the host before
-building (`git submodule update --init --recursive`). If `apps/readerr` or
-`apps/workoutt` arrive empty in the build context — e.g. a clone without
+building (`git submodule update --init --recursive`). If any app directory
+arrives empty in the build context — e.g. a clone without
 `--recurse-submodules`, since `.dockerignore` drops `.git` — the Dockerfile falls
 back to cloning each app's URL from `.gitmodules` at its **branch tip**, which
-builds and runs but is not the commit this repo pins.
+builds and runs but is not the commit this repo pins. That fallback clones
+`--recurse-submodules` too, because `learn-anywhere-builder` needs its own
+nested checkout to export anything.
 
 The image also stamps a build identity into the gateway's startup splash
 (`MUX_COMMIT` build-arg) and a version/commit badge onto each app on the

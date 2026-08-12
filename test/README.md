@@ -7,11 +7,12 @@ They are separate on purpose, because they fail in different ways.
 
 ## `api.sh` — the HTTP contract
 
-51 assertions driving the gateway with curl: sign-up and admin bootstrap,
+82 assertions driving the gateway with curl: sign-up and admin bootstrap,
 provisioning, base rewriting, the account guard, sync through both the prefixed
 path and the Referer shim, tenant isolation in all three directions, the
 navigation-vs-fetch auth challenge, deep-link login redirects, the SSRF guard,
-and database export.
+database export, and the static kind — which is asserted mostly by what it does
+*not* have: no logs page, no database, no download link on the dashboard.
 
 ```bash
 go run ./cmd/mux -config apps.json -addr 127.0.0.1:8099 &

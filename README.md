@@ -70,7 +70,10 @@ go run ./cmd/muxbuild
 go run ./cmd/mux
 ```
 
-Already cloned without `--recurse-submodules`? `git submodule update --init`.
+Already cloned without `--recurse-submodules`? `git submodule update --init
+--recursive` — recursive because one of the apps has a submodule of its own.
+Keeping them up to date afterwards, and the one flag combination to avoid, is
+[docs/dev/app-sources.md](docs/dev/app-sources.md).
 
 Open <http://localhost:8080>, sign up, and **write down the recovery passphrase
 it shows you once** — there is no email server here, so that passphrase is the
@@ -153,8 +156,10 @@ convenience (04 §4.4) and the backend hardening set (05) — see
 - [docs/dev/auth.md](docs/dev/auth.md) — hashing, the pepper, sessions,
   passphrases, throttling
 - [docs/dev/adding-an-app.md](docs/dev/adding-an-app.md) — adding to `apps.json`
+- [docs/dev/the-kinds-system.md](docs/dev/the-kinds-system.md) — what `kind`
+  decides, every place the code branches on it, and how to author a new one
 - [docs/dev/app-sources.md](docs/dev/app-sources.md) — submodules, local paths
-  and `git+` URLs, and how to update them
+  and `git+` URLs, and how to update them (including the two-level case)
 - [docs/dev/versioning.md](docs/dev/versioning.md) — the startup splash and the
   per-app version/commit badges: where to set them, and how they reach the UI
 - [docs/admin/deployment.md](docs/admin/deployment.md) — Docker, the multi-arch
@@ -260,7 +265,7 @@ the gateway leaves everyone on the previous stylesheet until their cache expires
 
 ```bash
 go test ./...      # packages: auth, store, supervisor, web
-bash test/api.sh   # 51 HTTP assertions against a running gateway
+bash test/api.sh   # 82 HTTP assertions against a running gateway
 python test/forms.py  # 26 assertions that submit the real rendered forms
 ```
 

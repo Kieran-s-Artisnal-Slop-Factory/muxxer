@@ -27,38 +27,87 @@ who check out the same commit of muxxerr build byte-identical apps, and
 so does CI, and so does a rebuild six months from now. That is the whole
 argument for it.
 
+### Submodules go two levels deep here
+
+Before any of the commands below make sense, know that this repository's
+submodules are not all leaves. `apps/learn-anywhere-builder` has a submodule of
+*its* own — `reader-template/`, the learn-anywhere reader it packs into every
+export — and its build reads that directory through `import.meta.glob`. So there
+are two independent pins in play:
+
+| Pin | Recorded by | Moved by |
+|---|---|---|
+| `apps/learn-anywhere-builder` → a commit of the builder | **this** repo | you, here |
+| `reader-template` → a commit of the reader | the **builder** repo | whoever maintains the builder |
+
+Every command that touches submodules therefore needs to say whether it means
+*this* level or *every* level. That is what `--recursive` decides, and getting
+it wrong is quiet in both directions: without it the reader template is missing
+and Export fails at the last step; with it in the wrong place you silently build
+a builder against a reader it was never tested with.
+
 ### Cloning
 
 ```bash
 git clone --recurse-submodules https://github.com/you/muxxerr
 ```
 
-Already cloned without it? The apps directories will be empty and `muxbuild`
-will tell you the backend source does not exist. Fix it with:
+`--recurse-submodules` on `clone` is already recursive — it initialises nested
+submodules too — so this one flag is the whole story for a fresh checkout.
+
+Already cloned without it? The app directories will be empty and `muxbuild` will
+tell you the backend source does not exist. Fix it with:
 
 ```bash
 git submodule update --init --recursive
 ```
 
-`--recursive` is not decoration. `learn-anywhere-builder` has a submodule of its
-own — `reader-template/`, the learn-anywhere reader it packs into every export —
-and its build reads that directory through `import.meta.glob`. A non-recursive
-checkout builds and serves fine, right up to the moment somebody clicks Export
-and gets "the reader template is missing".
+`--recursive` is not decoration: a non-recursive checkout builds and serves
+perfectly, right up to the moment somebody clicks Export in the builder and gets
+"the reader template is missing".
+
+### Pulling other people's changes
+
+`git pull` alone updates this repository and leaves every submodule where it
+was, so your working tree ends up with app checkouts that do not match the
+commits the pull just recorded — the state `git status` reports as
+`modified: apps/readerr (new commits)`.
+
+```bash
+git pull --recurse-submodules
+```
+
+That fetches and moves every submodule, at every level, to the commit its
+superproject records. If you would rather not remember the flag:
+
+```bash
+git config submodule.recurse true
+```
+
+Set once per clone, this makes `pull`, `checkout`, `switch` and friends recurse
+by default. It does **not** apply to `clone` (nothing is configured yet at that
+point), and it does **not** turn `git submodule update` into `--remote`.
 
 ### Updating an app to the latest upstream
 
+This is the other direction: not "match what is recorded" but "take whatever the
+app's branch has moved to since".
+
 ```bash
-# Everything, to the tip of each submodule's configured branch:
+# Every app, to the tip of the branch named in .gitmodules:
 git submodule update --remote --merge
 
 # Or just one:
 git submodule update --remote --merge apps/readerr
 ```
 
+`--remote` reads `submodule.<name>.branch` from `.gitmodules` — `main` for
+readerr, `master` for the other three (see the table above) — which is why the
+branch is recorded there at all.
+
 Then **commit the result**. This is the step people miss: `--remote` moves the
-submodule's checkout, and until you commit, the new commit id is only in your
-working tree.
+submodule's checkout, and until you commit, the new commit id exists only in
+your working tree.
 
 ```bash
 git add apps/readerr apps/workoutt
@@ -66,9 +115,64 @@ git commit -m "Update readerr and workoutt"
 go run ./cmd/muxbuild      # rebuild against the new sources
 ```
 
-`git submodule status` shows what you have; a leading `+` means the checkout has
-moved away from the commit this repo records, which is exactly what you see
-after `--remote` and before `git commit`.
+`git submodule status --recursive` shows what you have at both levels; a leading
+`+` means the checkout has moved away from the commit its superproject records,
+which is exactly what you see after `--remote` and before `git commit`.
+
+#### Do not reach for `--remote --recursive`
+
+It does what it says, and what it says is almost never what you want:
+
+```bash
+# Verified, not theorised: this moved reader-template from e29f7b7 — the commit
+# learn-anywhere-builder pins — to 1cccfb1, the tip of the reader's own default
+# branch, and git submodule status --recursive then flagged it with a '+'.
+git submodule update --remote --recursive apps/learn-anywhere-builder
+```
+
+`--remote` applies at *every* level, so the nested pin gets overwritten with an
+upstream tip that the builder's maintainer never chose and its export pipeline
+was never tested against. The nested commit is the app author's decision, not
+yours. The sequence you actually want is two commands — take the app's branch
+tip, then let the app decide everything below it:
+
+```bash
+git submodule update --remote --merge apps/learn-anywhere-builder   # this level
+git submodule update --init --recursive apps/learn-anywhere-builder # its level
+git add apps/learn-anywhere-builder && git commit -m "Bump learn-anywhere-builder"
+go run ./cmd/muxbuild -only learn-anywhere-builder
+```
+
+If a nested pin is genuinely stale, the fix belongs upstream: bump it in the app
+repository, then bump the app here.
+
+### Adding a new app as a submodule
+
+```bash
+git submodule add -b master https://github.com/you/newapp.git apps/newapp
+git submodule update --init --recursive apps/newapp   # in case it has its own
+```
+
+`-b` writes the branch into `.gitmodules`, which is what makes `--remote` work
+later; leave it off and `--remote` falls back to the remote's default branch.
+Then add the app's block to [apps.json](../../apps.json)
+([adding-an-app.md](adding-an-app.md)), build it, and commit `.gitmodules` and
+the new gitlink together — the pin is not in this repository's history until you
+do.
+
+### Housekeeping
+
+```bash
+# What is checked out, at every level, and whether it matches the pins:
+git submodule status --recursive
+
+# Run anything in every submodule, nested ones included:
+git submodule foreach --recursive 'git log --oneline -1'
+
+# After changing a URL in .gitmodules — editing the file is not enough, the
+# working clone keeps its own copy of the remote until this copies it across:
+git submodule sync --recursive
+```
 
 ### Working on an app
 

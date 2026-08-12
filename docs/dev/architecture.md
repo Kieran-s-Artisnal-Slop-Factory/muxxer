@@ -21,7 +21,9 @@ Two of them — [learn-anywhere-builder](../../apps/learn-anywhere-builder) and
 the local-sync-template builder itself — take that further and have no server
 half at all. They are `kind: "static"`: the same base-path rewrite, the same
 login, no child process. Everything below about supervising, health-checking and
-idle-stopping a child simply does not apply to them.
+idle-stopping a child simply does not apply to them — which half of this design
+each kind uses, and where the code branches, is
+[the-kinds-system.md](the-kinds-system.md).
 
 So this does not add auth to the apps. It runs **one whole copy of an app per
 tenant** and authenticates in front of them.

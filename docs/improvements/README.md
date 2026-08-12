@@ -1,4 +1,4 @@
-# Known gaps — security and performance
+# Known gaps, and the plans to close them
 
 This directory is an honest, evidence-backed list of the places muxxerr is
 weaker than its own documentation implies, ranked by how much they should worry
@@ -6,10 +6,17 @@ you. It exists because "what this is not" in the [README](../../README.md) is
 deliberately high-level, and an operator deciding whether to expose this thing
 deserves the specifics with file-and-line citations.
 
-Two documents:
+Two documents are audits — what is wrong today:
 
 - [security.md](security.md) — things an attacker can *do*.
 - [performance.md](performance.md) — things that fall over under load or scale.
+
+The rest are design plans — a limitation stated as precisely as a finding, then
+the staged work to remove it. They live here rather than in `docs/dev/` because
+until the work lands they describe something the code does **not** do:
+
+- [static-kind-expansion.md](static-kind-expansion.md) — the static kind can
+  only build Astro. A `framework` key, and a builder per framework.
 
 Every finding names the file and line it is in, says what it costs in concrete
 terms, and — importantly — says whether something already mitigates it. A

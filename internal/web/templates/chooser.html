@@ -79,6 +79,11 @@
 							worded as "hide": the server keeps the database, and adding the
 							app again brings it back. Destroying data is an administrator's
 							job, on a page with more friction than this one.
+
+							Every link in this row is conditional, and Logs, Explore and
+							Download are all absent for the same reason: a static app has no
+							child process and no database, so the three of them are links to
+							nowhere. The handler decides — see HandleRoot.
 						*/}}
 						<div class="app-card__tools">
 							{{if .LogsURL}}<a class="link-quiet" href="{{.LogsURL}}">Logs</a>{{end}}
@@ -89,7 +94,7 @@
 								ships a CHANGELOG.md, so the row is unchanged otherwise.
 							*/}}
 							{{if .Changelog}}<button type="button" class="link-quiet" data-open-dialog="notes-{{.Name}}" aria-haspopup="dialog">Release notes</button>{{end}}
-							<a class="link-quiet" href="/apps/{{.Name}}/export">Download data</a>
+							{{if .ExportURL}}<a class="link-quiet" href="{{.ExportURL}}">Download data</a>{{end}}
 							<form class="inline" method="post" action="/apps/{{.Name}}/remove"
 								data-confirm="Hide {{.Title}} from your dashboard? Your data stays on the server and comes back if you add it again.">
 								{{$.Page.CSRFField}}

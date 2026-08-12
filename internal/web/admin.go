@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"muxxerr/internal/auth"
+	"muxxerr/internal/config"
 	"muxxerr/internal/store"
 )
 
@@ -27,7 +28,16 @@ type adminUser struct {
 	IsDisabled bool
 	CreatedAt  string
 	LastLogin  string
-	Apps       []string
+	Apps       []adminInstance
+}
+
+// adminInstance is one app a user has added, as the "Databases" column sees it.
+// ExportURL is empty for a static app, which has no database — the instance is
+// still listed, because "alex has this app" is true and worth showing, but a
+// download link would be a 404 dressed up as data.
+type adminInstance struct {
+	Name      string
+	ExportURL string
 }
 
 type adminRunning struct {
@@ -79,9 +89,13 @@ func (s *Server) HandleAdmin(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load the instance list.")
 		return
 	}
-	byUser := map[int64][]string{}
+	byUser := map[int64][]adminInstance{}
 	for _, in := range instances {
-		byUser[in.UserID] = append(byUser[in.UserID], in.App)
+		row := adminInstance{Name: in.App}
+		if app, ok := s.cfg.App(in.App); ok && app.Kind == config.KindSync {
+			row.ExportURL = "/admin/instances/" + in.Username + "/" + app.Name + "/export"
+		}
+		byUser[in.UserID] = append(byUser[in.UserID], row)
 	}
 
 	v := adminView{
@@ -90,7 +104,7 @@ func (s *Server) HandleAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, u := range users {
 		apps := byUser[u.ID]
-		sort.Strings(apps)
+		sort.Slice(apps, func(i, j int) bool { return apps[i].Name < apps[j].Name })
 		au := adminUser{
 			ID: u.ID, Username: u.Username,
 			IsAdmin: u.IsAdmin, IsDisabled: u.IsDisabled,
@@ -351,6 +365,12 @@ func (s *Server) HandleAdminExport(w http.ResponseWriter, r *http.Request) {
 	app, ok := s.cfg.App(appName)
 	if !ok {
 		s.fail(w, r, http.StatusNotFound, "No such app.")
+		return
+	}
+	// Same guard as the self-export: a static app has no database to snapshot,
+	// so there is nothing here to audit and nothing to send.
+	if app.Kind != config.KindSync {
+		s.fail(w, r, http.StatusNotFound, app.Title+" is a static app — it stores nothing on the server.")
 		return
 	}
 	target, err := s.store.UserByName(r.Context(), username)

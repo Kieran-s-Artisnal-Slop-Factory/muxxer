@@ -59,6 +59,67 @@ func TestChooserRendersBuildBadge(t *testing.T) {
 	}
 }
 
+// A static app's card must not offer Logs, Explore database or Download data.
+// All three 404 for an app with no child process and no database, and the last
+// one is the one that matters: "Download data" on a card that stores everything
+// in the browser reads as a backup that exists.
+func TestChooserHidesDatabaseLinksForStaticApps(t *testing.T) {
+	tmpl, err := template.New("chooser").Funcs(funcs).
+		ParseFS(templateFS, "templates/layout.html", "templates/chooser.html")
+	if err != nil {
+		t.Fatalf("parse chooser: %v", err)
+	}
+	v := chooserView{
+		Page:     PageData{Title: "Your apps", SiteName: "Muxxerr"},
+		Username: "alice",
+		Installed: []installedApp{
+			{
+				Name: "readerr", Title: "Readerr", URL: "/alice/readerr/",
+				Size: "1 KB", LogsURL: "/apps/readerr/logs",
+				ExploreURL: "/tools/sqlite?app=readerr",
+				ExportURL:  "/apps/readerr/export",
+			},
+			{
+				Name: "local-sync-template", Title: "Local Sync Template",
+				URL: "/alice/local-sync-template/", Size: "no database",
+			},
+		},
+	}
+	var buf strings.Builder
+	if err := tmpl.ExecuteTemplate(&buf, "layout", v); err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	out := buf.String()
+
+	// The sync card keeps all three.
+	for _, want := range []string{
+		`href="/apps/readerr/logs"`,
+		`href="/tools/sqlite?app=readerr"`,
+		`href="/apps/readerr/export"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("sync card lost %q", want)
+		}
+	}
+	// The static card gets none of them, and is still on the page.
+	for _, unwanted := range []string{
+		"/apps/local-sync-template/logs",
+		"app=local-sync-template",
+		"/apps/local-sync-template/export",
+	} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("static card offers %q, which is a dead end", unwanted)
+		}
+	}
+	if !strings.Contains(out, "Local Sync Template") || !strings.Contains(out, "no database") {
+		t.Error("static card should still render, with its database line reading 'no database'")
+	}
+	// Remove is per-app and has nothing to do with kind, so it stays.
+	if !strings.Contains(out, `action="/apps/local-sync-template/remove"`) {
+		t.Error("static card lost its Remove form")
+	}
+}
+
 func TestChooserRendersReleaseNotesDialog(t *testing.T) {
 	tmpl, err := template.New("chooser").Funcs(funcs).
 		ParseFS(templateFS, "templates/layout.html", "templates/chooser.html")

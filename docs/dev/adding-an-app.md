@@ -160,7 +160,9 @@ the sentinel rewritten, and that is all.
 
 Everything else is omitted, and omitted is meaningful: `backend_dir`,
 `health_path`, `db_file` and `api_prefixes` are only defaulted for
-`kind: "sync"`, so a static app genuinely has none. `idle_timeout` and
+`kind: "sync"`, so a static app genuinely has none. Which fields apply to which
+kind, and what the gateway does differently for each, is
+[the-kinds-system.md](the-kinds-system.md). `idle_timeout` and
 `always_on` are meaningless with no process.
 
 A static app still gets a per-user URL and still requires a login and an
@@ -204,16 +206,17 @@ which its export path globs at build time. Check out this repo's submodules
 **recursively** or exporting a course fails at the last step; see
 [app-sources.md](app-sources.md).
 
-**Known limitation — PWA icons in a subdirectory.** The unauthenticated
-allowlist in [internal/gateway/public.go](../../internal/gateway/public.go) is
-exact filenames at the *root* of `dist/`, and rejects anything containing a
-slash. `learn-anywhere-builder`'s manifest points at `icons/icon-192.png`, so
-the manifest itself is served anonymously (it is on the list) while the icons it
-references 401 — a browser fetches both with credentials omitted. The app runs
-and works; installing it as a PWA is what degrades. An app you control should
-put its manifest icons at the root under the names already on that list;
-anything else needs the allowlist widened, which is a deliberate decision about
-the gateway's anonymous surface, not a config change.
+**On manifest icons in a subdirectory.** The anonymous allowlist in
+[internal/gateway/public.go](../../internal/gateway/public.go) is exact
+filenames at the *root* of `dist/` — anything containing a slash is rejected —
+and `learn-anywhere-builder` points its manifest at `icons/icon-192.png`. That
+is fine, and it is worth knowing why, because the naive reading says it should
+not be. The manifest is on the list because a browser fetches
+`<link rel="manifest">` with credentials **omitted**; the icons it names are
+fetched afterwards as ordinary same-origin subresources, **with** the session
+cookie, so they are served by the normal authenticated path like any other file
+in the dist. Only the credential-less fetch needs the allowlist. Installing the
+app as a PWA works, verified in a browser.
 
 ## A generated (local-sync-template) app
 
@@ -308,4 +311,4 @@ do.
 | Sync works in one browser, not another | the `Referer` shim losing the header — only affects an *unpatched* app; the vendored apps derive the sync base from `BASE_URL` and don't rely on the shim (see [patches/README.md](../../patches/README.md)) |
 | Instance never becomes ready | `health_path` wrong, or the child is failing at startup — check the gateway log for the child's stderr |
 | Background work stops overnight | `always_on` missing, or set without `idle_timeout: "0s"` |
-| Startup error naming a field | `DisallowUnknownFields` — a typo, or a `kind: "static"` app given a sync-only key |
+| Startup error naming a field | `DisallowUnknownFields` — a mistyped key, full stop. It is per-*name*, never per-kind: a sync-only key on a static app parses and validates cleanly, and is then ignored ([the-kinds-system.md](the-kinds-system.md)) |

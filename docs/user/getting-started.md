@@ -105,6 +105,12 @@ database takes on the server, along with these links:
 - **Explore database** — opens the app's data in the SQLite viewer, described
   below.
 
+Some apps show only **Remove**, and say "no database" where the others show a
+size. Those are the ones that keep everything in your browser and never send it
+anywhere — there is no server-side copy to log, download or explore, so those
+three links would have nothing to open. Backing one of those up means using
+whatever export the app itself offers.
+
 ## Looking inside your data
 
 **Tools → SQLite viewer** opens a *copy* of one of your databases and lets you
