@@ -11,6 +11,12 @@ Go server that is a sync target, configured entirely by `DB_PATH`, `PORT` and
 is the right design for one person on one laptop, and a dead end the moment you
 want to hand a URL to a friend.
 
+Two more submodules — [learn-anywhere-builder](apps/learn-anywhere-builder) and
+[local-sync-template](apps/local-sync-template) — are the same Astro frontend
+with the server half missing entirely. They run as `kind: "static"`: served from
+disk with the base path rewritten, no child process, no database. They still
+need a login, and they still get a per-user URL.
+
 This gateway takes that design at face value instead of arguing with it. Rather
 than adding auth *inside* each app, it runs **one isolated child process and one
 SQLite file per (user, app) pair** and puts a login in front of them.

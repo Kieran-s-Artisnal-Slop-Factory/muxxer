@@ -13,12 +13,14 @@ which version gets built.**
 
 ## Submodules (the default, and the recommended one)
 
-The two apps ship as submodules under `apps/`:
+The shipped apps are submodules under `apps/`:
 
-| Path | Repository | Branch |
-|---|---|---|
-| `apps/readerr` | `Kieran-s-Artisnal-Slop-Factory/readerr` | `main` |
-| `apps/workoutt` | `Kieran-s-Artisnal-Slop-Factory/workoutt` | `master` |
+| Path | Repository | Branch | Kind |
+|---|---|---|---|
+| `apps/readerr` | `Kieran-s-Artisnal-Slop-Factory/readerr` | `main` | sync |
+| `apps/workoutt` | `Kieran-s-Artisnal-Slop-Factory/workoutt` | `master` | sync |
+| `apps/learn-anywhere-builder` | `Kieran-s-Artisnal-Slop-Factory/learn-anywhere-builder` | `master` | static |
+| `apps/local-sync-template` | `Kieran-s-Artisnal-Slop-Factory/local-sync-template` | `master` | static |
 
 A submodule records an **exact commit** in this repository's history. Two people
 who check out the same commit of muxxerr build byte-identical apps, and
@@ -37,6 +39,12 @@ will tell you the backend source does not exist. Fix it with:
 ```bash
 git submodule update --init --recursive
 ```
+
+`--recursive` is not decoration. `learn-anywhere-builder` has a submodule of its
+own — `reader-template/`, the learn-anywhere reader it packs into every export —
+and its build reads that directory through `import.meta.glob`. A non-recursive
+checkout builds and serves fine, right up to the moment somebody clicks Export
+and gets "the reader template is missing".
 
 ### Updating an app to the latest upstream
 
@@ -124,6 +132,9 @@ Notes:
   shallow-fetches the one commit.
 - `git` is only required when at least one app actually uses a `git+` source;
   submodules and local paths need nothing.
+- The clone does **not** recurse submodules. An app that has its own — as
+  `learn-anywhere-builder` does — will build from a `git+` source with that
+  directory empty. Use a submodule or a local path for those.
 - A URL containing credentials is **rejected at config-load time**. They would
   end up in build logs and error messages. Use a public URL, or an `ssh://`
   remote with a key the build agent already has.

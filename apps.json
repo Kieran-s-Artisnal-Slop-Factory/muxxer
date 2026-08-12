@@ -67,6 +67,24 @@
       "idle_timeout": "0s",
       "always_on": true,
       "guarded_routes": []
+    },
+    {
+      "name": "learn-anywhere-builder",
+      "title": "Learn Anywhere Builder",
+      "description": "Offline-first studio for authoring learn-anywhere courses. Static; everything lives in the browser until you export.",
+      "kind": "static",
+      "source": "apps/learn-anywhere-builder",
+      "frontend_dir": ".",
+      "base_placeholder": "/__MUX__"
+    },
+    {
+      "name": "local-sync-template",
+      "title": "Local Sync Template",
+      "description": "Schema builder that generates a local-first Go + Astro starter project. Static; generation and zipping happen client-side.",
+      "kind": "static",
+      "source": "apps/local-sync-template",
+      "frontend_dir": ".",
+      "base_placeholder": "/__MUX__"
     }
   ]
 }

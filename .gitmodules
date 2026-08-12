@@ -6,3 +6,11 @@
 	path = apps/workoutt
 	url = https://github.com/Kieran-s-Artisnal-Slop-Factory/workoutt.git
 	branch = master
+[submodule "apps/learn-anywhere-builder"]
+	path = apps/learn-anywhere-builder
+	url = https://github.com/Kieran-s-Artisnal-Slop-Factory/learn-anywhere-builder.git
+	branch = master
+[submodule "apps/local-sync-template"]
+	path = apps/local-sync-template
+	url = https://github.com/Kieran-s-Artisnal-Slop-Factory/local-sync-template.git
+	branch = master

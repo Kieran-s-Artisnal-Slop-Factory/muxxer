@@ -72,8 +72,9 @@ COPY . .
 # THE SUBMODULE PROBLEM.
 #
 # `docker build` receives a build CONTEXT, not a git repository. The app
-# sources are submodules at apps/readerr and apps/workoutt, and which of two
-# things is in the context depends entirely on how the host cloned:
+# sources are submodules under apps/ (readerr, workoutt, learn-anywhere-builder,
+# local-sync-template), and which of two things is in the context depends
+# entirely on how the host cloned:
 #
 #   * cloned with --recursive (or `git submodule update --init` since) — the
 #     submodules are ordinary populated directories and are already here. This
@@ -81,8 +82,8 @@ COPY . .
 #     submodules: recursive), and it is the only case that builds the exact
 #     commits this repository pins.
 #
-#   * cloned without it — apps/readerr and apps/workoutt are empty directories.
-#     git leaves them as placeholders. Nothing in the context can rebuild them,
+#   * cloned without it — those directories are empty. git leaves them as
+#     placeholders. Nothing in the context can rebuild them,
 #     and `git submodule update` is not available either, because .dockerignore
 #     drops .git (it is large, and none of it is a build input).
 #
@@ -97,6 +98,11 @@ COPY . .
 # try it", not a reproducible build. If you need reproducibility, check out the
 # submodules on the host first — the line below then reports "from build
 # context" for every app and nothing is fetched at all.
+#
+# --recurse-submodules is for learn-anywhere-builder, which has a submodule of
+# its own (reader-template/, the reader it packs into every export). Without it
+# the app builds and serves perfectly and then fails at the moment somebody
+# clicks Export. The same reason CI checks out with submodules: recursive.
 RUN set -eu; \
     for key in $(git config -f .gitmodules --name-only --get-regexp '^submodule\..*\.path$'); do \
         sub=${key%.path}; \
@@ -107,10 +113,10 @@ RUN set -eu; \
             echo "==> $path: using the checkout from the build context"; \
         elif [ -n "$branch" ]; then \
             echo "==> $path: empty in the build context, cloning $url ($branch tip)"; \
-            git clone --depth 1 --branch "$branch" "$url" "$path"; \
+            git clone --depth 1 --recurse-submodules --shallow-submodules --branch "$branch" "$url" "$path"; \
         else \
             echo "==> $path: empty in the build context, cloning $url (default branch)"; \
-            git clone --depth 1 "$url" "$path"; \
+            git clone --depth 1 --recurse-submodules --shallow-submodules "$url" "$path"; \
         fi; \
     done
 

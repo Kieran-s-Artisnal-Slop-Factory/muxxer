@@ -9,13 +9,19 @@ of an app that was designed, deliberately and correctly, to never have one?*
 > using it. This page is the *why*.
 
 Every app it serves — [workoutt](../../apps/workoutt),
-[readerr](../../apps/readerr), anything from `local-sync-template` (the
-generator, not vendored here) — is local-first. The
+[readerr](../../apps/readerr), anything from
+[local-sync-template](../../apps/local-sync-template) — is local-first. The
 browser owns the data; the Go server is a sync target and a static file host.
 There are no users, no sessions, and no row in any table that says who wrote it.
 Adding all of that to each app is weeks of work per app, duplicated, and it
 destroys the property that made them nice: you can delete the server and lose
 nothing.
+
+Two of them — [learn-anywhere-builder](../../apps/learn-anywhere-builder) and
+the local-sync-template builder itself — take that further and have no server
+half at all. They are `kind: "static"`: the same base-path rewrite, the same
+login, no child process. Everything below about supervising, health-checking and
+idle-stopping a child simply does not apply to them.
 
 So this does not add auth to the apps. It runs **one whole copy of an app per
 tenant** and authenticates in front of them.
