@@ -1,0 +1,13 @@
+test/
+*.json
+.github/
+*.md
+*.svg
+*_test.go
+apps/
+runtime/
+data/
+go.mod
+go.sum
+examples/
+internal/web/static/sqlite

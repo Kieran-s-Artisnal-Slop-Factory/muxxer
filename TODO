@@ -1,8 +1,20 @@
-- [ ] Bump the internal version and remove the other VERSION file
+- [ ] Add a version indicator for muxxerr to the footer, with the same style as the `Release Notes` button that exists for apps.
+      - Should pulls the `CHANGELOG.md` into a modal (same way it does for other apps now). See image for where to put it
+- [ ] Update all `Release Notes` modals (including the one outlined above) to also show the build date as plain text, and current commit hash as a clickable link, linked to the github repo (e.g. [fd8dc21
+](https://github.com/Kieran-s-Artisnal-Slop-Factory/readerr/tree/fd8dc21f27f69417db07fd0f1e08390e129ceb4b)), see image for where to put this
 - [ ] Begin `docs/improvments/static-kind-expansion.md`
+- [ ] Documentation overhaul
+  - [ ] Scan through every document in `docs/dev` (ignore `docs/improvements`) and `docs/admin`
+      - [ ] Ensure all docs are Up to date, making changes where necessary
+    - [ ] Update code comments across the entire frontend and backend to make sure they align with the current state of the system
+  - [ ] Verify all files are necessary, cleanup any that are no longer in use (if there are any)
+      - [ ] Ignore the `.tokeignore` file, I just added that to do some analysis with
+  - [ ] Add a file called `further-cleanup.md` to `docs/improvements` that details a plan to refactor the existing code to simplify where possible if there are any good opportunities to
+
 
 Ensure for each change:
 
+- Do not make changes to any of the code in `/apps` unless explicitly told to do so, these apps are submodules vendored in from a repo, so they should not be changed from here, they should be **read-only**
 - if data model is updated
     - There are no sync issues/regressions with the changes
     - There are adequete tests for the system to ensure no synchronization issues, and that the system works both from the UI and has unit tests
