@@ -33,8 +33,19 @@ import (
 
 // ExportDB streams a consistent snapshot of one instance's database.
 //
-// The caller is responsible for having checked that the requester is allowed
-// to do this — the admin handlers do, and nothing else calls it.
+// Two things are the caller's job, and both callers do them: checking that the
+// requester is allowed to have this (the self-export at web.HandleExportOwn and
+// the admin export at web.HandleAdminExport), and refusing anything that is not
+// a sync app.
+//
+// The second is not fussiness. A static app has an empty db_file, so the join
+// below collapses to the instance directory — which nothing ever created for it,
+// because supervisor.spawn is the only thing in the repo that makes one. The
+// Stat then fails and this answers "the app has never been opened", which is a
+// plausible-sounding lie about an app that has no database to open. Were the
+// directory to exist, VACUUM INTO would be pointed at a directory and the user
+// would get a 500 instead. The kind check belongs in the handler, where the
+// message can name the app.
 func (g *Gateway) ExportDB(w http.ResponseWriter, r *http.Request, username string, app *config.App) {
 	src := filepath.Join(g.cfg.InstanceDir(username, app.Name), app.DBFile)
 	if _, err := os.Stat(src); err != nil {
@@ -74,8 +85,13 @@ func (g *Gateway) ExportDB(w http.ResponseWriter, r *http.Request, username stri
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Content-Length", fmt.Sprint(fi.Size()))
 	w.Header().Set("Cache-Control", "no-store")
-	// ServeContent would add range support against a file we are about to
-	// delete; a plain copy is what we want.
+	// ServeContent rather than io.Copy, so that HEAD and conditional requests
+	// behave. Its byte ranges are close to meaningless here: the snapshot is
+	// deleted when this handler returns, so a resumed download is answered from
+	// a second VACUUM, and it is ServeContent's If-Range check against that new
+	// file's modification time that sends the client back to the start rather
+	// than letting it stitch two snapshots together — the very splice this
+	// endpoint exists to avoid.
 	http.ServeContent(w, r, name, fi.ModTime(), f)
 }
 

@@ -63,3 +63,31 @@ func writeFile(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+// Normalising a git remote into something a browser can follow. The credential
+// case is the one that matters: that string ends up in an href on a page other
+// people can see.
+func TestRepoURL(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"https as-is", "https://github.com/o/r", "https://github.com/o/r"},
+		{"https with .git", "https://github.com/o/r.git", "https://github.com/o/r"},
+		{"credentials are dropped", "https://ghp_secret@github.com/o/r.git", "https://github.com/o/r"},
+		{"user:pass dropped", "https://user:pw@gitlab.example.com/o/r.git", "https://gitlab.example.com/o/r"},
+		{"scp style", "git@github.com:o/r.git", "https://github.com/o/r"},
+		{"scp style, nested path", "git@github.com:group/sub/r.git", "https://github.com/group/sub/r"},
+		{"ssh url", "ssh://git@github.com/o/r.git", "https://github.com/o/r"},
+		{"ssh url with port", "ssh://git@git.example.com:2222/o/r.git", "https://git.example.com/o/r"},
+		{"git protocol", "git://github.com/o/r.git", "https://github.com/o/r"},
+		{"http stays browsable", "http://git.local/o/r", "https://git.local/o/r"},
+		{"empty", "", ""},
+		{"no path", "https://github.com", ""},
+		{"root path only", "https://github.com/", ""},
+		{"local path is not a URL", "/srv/git/r", ""},
+		{"file url", "file:///srv/git/r", ""},
+	}
+	for _, c := range cases {
+		if got := repoURL(c.in); got != c.want {
+			t.Errorf("%s: repoURL(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}

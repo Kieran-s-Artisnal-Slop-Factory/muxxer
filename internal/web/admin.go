@@ -310,6 +310,12 @@ func (s *Server) HandleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 			_ = s.sup.Stop(st.Username, st.App)
 		}
 	}
+	// Every app, not only the ones that were running: an instance that idled out
+	// hours ago still has its log tail in memory, and the account it belongs to
+	// is about to stop existing. Forgetting a key that was never there is free.
+	for i := range s.cfg.Apps {
+		s.sup.ForgetLogs(c.target.Username, s.cfg.Apps[i].Name)
+	}
 	if err := s.store.DeleteUser(r.Context(), c.target.ID); err != nil {
 		slog.Error("delete user", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not delete that account.")

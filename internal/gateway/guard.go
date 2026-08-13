@@ -15,9 +15,15 @@
 // The honest limitation is that this is a check-then-use gap. We resolve the
 // name here and the app resolves it again a moment later; a DNS record with a
 // one-second TTL can differ between the two, and a public URL can redirect to
-// a private one after we have stopped looking. Closing that properly needs a
-// dialer-level control inside the app (patches/05-hardening.md describes it).
-// This blocks the direct attempt, which is the one that actually gets tried.
+// a private one after we have stopped looking. Closing that properly means
+// re-validating after resolution and on every redirect hop, in the code that
+// does the fetching — docs/improvements/security.md#m2 and
+// docs/admin/operations.md both disclose the gap. This blocks the direct
+// attempt, which is the one that actually gets tried.
+//
+// The second limitation is in checkGuards below: the path match is exact, so a
+// guarded_routes entry that does not spell the app's real route character for
+// character — "/title/" against "/title" — protects nothing, silently.
 package gateway
 
 import (

@@ -132,9 +132,24 @@
 	{{template "content" .}}
 </main>
 
+{{/*
+	The footer carries the gateway's own version, and it is a control rather than
+	a decoration: the same release-notes modal every app card offers, for muxxerr
+	itself. Without a rendered CHANGELOG (a checkout that has not been through
+	muxbuild) it degrades to plain text rather than an inert button — the same
+	rule the per-app badges follow.
+*/}}
 <footer class="site-footer">
-	<p>{{.Page.SiteName}} &mdash; one process and one database per person, per app.</p>
+	<p>
+		{{.Page.SiteName}}
+		{{- if .Page.Notes}}
+			<button type="button" class="footer-version" data-open-dialog="notes-{{.Page.Notes.ID}}" aria-haspopup="dialog">&mdash; v{{.Page.Version}}</button>
+		{{- else}}
+			<span class="footer-version footer-version--static">&mdash; v{{.Page.Version}}</span>
+		{{- end}}
+	</p>
 </footer>
+{{with .Page.Notes}}{{template "release-notes" .}}{{end}}
 
 <script>
 (function () {
@@ -221,8 +236,61 @@
 			ev.preventDefault();
 		}
 	});
+
+	// Release-notes modals, for the app cards and for the version in the footer.
+	// Progressive enhancement: without JavaScript the triggers do nothing, which
+	// is why they are <button>s and not links to a page that does not exist.
+	// showModal() brings Escape-to-close and focus trapping with it; the close
+	// button is a <form method="dialog"> and needs no script at all.
+	document.querySelectorAll("[data-open-dialog]").forEach(function (btn) {
+		btn.addEventListener("click", function () {
+			var d = document.getElementById(btn.getAttribute("data-open-dialog"));
+			if (d && typeof d.showModal === "function") { d.showModal(); }
+		});
+	});
+	// A click on the backdrop — i.e. on the dialog element itself, outside its
+	// content box — closes it, matching what people expect of a modal.
+	document.querySelectorAll("dialog.changelog-dialog").forEach(function (d) {
+		d.addEventListener("click", function (ev) {
+			if (ev.target === d) { d.close(); }
+		});
+	});
 })();
 </script>
 </body>
 </html>
+{{end}}
+
+{{/*
+	One release-notes modal, used by every app card and by the gateway's own
+	version in the footer. It was duplicated markup in chooser.html before, which
+	is how the two drifted: only one of them ever showed which build the notes
+	belonged to.
+
+	The build line is the point of the shared version. "Release notes" without
+	"of what?" is half an answer, so the modal states the build date in prose and
+	the commit as a link into the repository at that exact hash. Both are
+	optional and independently so: no git, no chip; no repository URL, the hash
+	as plain text; neither, no line at all.
+*/}}
+{{define "release-notes"}}
+<dialog class="changelog-dialog" id="notes-{{.ID}}" aria-labelledby="notes-{{.ID}}-title">
+	<div class="changelog-dialog__head">
+		<h2 class="changelog-dialog__title" id="notes-{{.ID}}-title">{{.Title}} &mdash; release notes</h2>
+		<form method="dialog"><button class="btn btn--ghost btn--sm btn--icon" aria-label="Close release notes">&times;</button></form>
+	</div>
+	{{if or .Built .Commit}}
+		<p class="changelog-dialog__build">
+			{{if .Built}}Built {{.Built}}{{end}}
+			{{if .Commit}}
+				{{if .CommitURL}}
+					<a class="build-chip" href="{{.CommitURL}}" target="_blank" rel="noopener noreferrer">{{.Commit}}{{if .Dirty}}-dirty{{end}}</a>
+				{{else}}
+					<span class="build-chip">{{.Commit}}{{if .Dirty}}-dirty{{end}}</span>
+				{{end}}
+			{{end}}
+		</p>
+	{{end}}
+	<div class="changelog">{{.HTML}}</div>
+</dialog>
 {{end}}

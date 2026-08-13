@@ -18,7 +18,8 @@ On first start the gateway creates, under `data/`:
 
 - `mux.db` — users, sessions, instances, audit log, settings, throttle counters
 - `pepper.key` — 32 random bytes, base64, mode 0600 (see [Backups](#backups))
-- `instances/` — one directory per (user, app), created on demand
+- `instances/` — one directory per (user, app), created when that app's child is
+  first spawned, so only apps with a backend ever appear here
 
 ### Bootstrapping the admin
 
@@ -69,8 +70,14 @@ At `/admin`:
   That asymmetry is deliberate — dropping a database is a separate, louder
   decision, and it means a deletion done in haste is recoverable. Remove the
   directory by hand once you are sure.
-- **Reset an account** — for a user who lost both password and passphrase. This
-  sets new credentials and bumps `credential_gen`, which signs them out
+- **Reset an account** — for a user who lost both password and passphrase. It
+  mints a **new recovery passphrase**, shows it to you once, and sets the
+  password to a random value nobody holds
+  ([internal/web/admin.go:244](../../internal/web/admin.go)) — so an
+  admin-triggered reset never leaves an admin knowing a working password for
+  somebody else's account. Pass the six words on out of band; the user then
+  completes the ordinary **Forgot your password?** flow with them and chooses
+  their own password. It bumps `credential_gen`, which signs them out
   everywhere. Their app data is unaffected; only the login changes.
 
 Anything a user can do to their own account, they should do themselves — see
@@ -84,6 +91,19 @@ database on disk and produces a **consistent snapshot with `VACUUM INTO`**
 transactionally consistent, and working whether or not the instance is running.
 It does **not** start the instance and does **not** go through the app's own
 `/backup`. The same path backs the users' own "Download data" link.
+
+**A `kind: "static"` app has nothing to export**, and both endpoints now say so
+rather than trying. The admin page prints `no database` where the export link
+would be ([internal/web/admin.go:95](../../internal/web/admin.go)), the card on
+the user's own dashboard drops "Download data" entirely, and
+`/admin/instances/<user>/<app>/export` and `/apps/<app>/export` refuse the app
+with a sentence naming the reason ([admin.go:372](../../internal/web/admin.go),
+[handlers.go:217](../../internal/web/handlers.go)). Those guards are not
+decoration: the routes carry an `{app}` wildcard that is never checked against
+`apps.json`, so the URL is guessable for any app, and without them `ExportDB`
+would join an empty `db_file` onto an instance directory that was never created
+and answer "the app has never been opened" — a plausible-sounding lie about an
+app that has no database by design.
 
 The result is an ordinary SQLite file — importable back into a standalone
 install, readable with `sqlite3`, containing everything the server knows about
@@ -105,8 +125,9 @@ and `.db-shm` together, or use the `/backup` endpoint, which is what it is for.
 One caveat, and it is about a *different* path: the app's **own** `/backup`
 endpoint — reachable through the proxy at `/<user>/<app>/backup`, and what the
 app's in-frontend backup button calls — is not the safe one described above.
-Today's `/backup` in both apps is `PRAGMA wal_checkpoint(TRUNCATE)` followed by
-`http.ServeFile`, which releases every lock before the transfer begins; a write
+Today's `/backup` in readerr and workoutt (the only two apps with a backend to
+serve it) is `PRAGMA wal_checkpoint(TRUNCATE)` followed by `http.ServeFile`,
+which releases every lock before the transfer begins; a write
 landing mid-download produces a file that is the right length and internally
 torn. Admin **Export** and users' **Download data** sidestep this entirely (they
 use `VACUUM INTO`, above) — but if you or a user rely on the app's own `/backup`,
@@ -131,6 +152,10 @@ data/mux.db                              identity
 data/instances/<user>/<app>/<app>.db     every user's app data
 data/pepper.key                          the key that makes mux.db useful
 ```
+
+Only apps with a backend appear under `instances/`. A static app has no
+server-side state at all, so a complete `data/` backup still contains none of
+what its users have made — say so before anyone assumes otherwise.
 
 Stop the gateway, copy the directory, restart. If you cannot stop it, snapshot
 the filesystem, or back up `mux.db` via `sqlite3 .backup` and each instance
@@ -184,17 +209,24 @@ sources. Do not include it; it is the large directory.
 - **Disk.** Each instance is a SQLite file that only grows. `VACUUM` per
   instance if one gets large; `/backup` under the `VACUUM INTO` patch compacts
   as a side effect.
-- **Memory.** One process per *active* (user, app) pair at ~12 MB each. Idle
-  timeouts are the only capacity control, and `always_on` apps opt out of them —
-  every user with workoutt has a permanently resident process, by design, because
-  its notification scheduler only runs while the process does.
+- **Memory.** One process per *active* (user, app) pair at ~12 MB each, counting
+  only the apps that have a backend: a static app is served from disk by the
+  gateway itself, so it costs no process, no database and no idle timer however
+  many users add it. Idle timeouts are the only capacity control, and `always_on`
+  apps opt out of them — every user with workoutt has a permanently resident
+  process, by design, because its notification scheduler only runs while the
+  process does.
 
 ## Reading an instance's logs
 
-Every child process's output is kept in a small in-memory ring — a couple of
-hundred lines per instance — and both the owner and an admin can read the tail
-of it. Users get a **Logs** link on each app card; admins get one beside every
-running instance on the admin page.
+Every child process's output is kept in a small in-memory ring — 200 lines per
+instance (`supervisor.LogCapacity`), of which the page shows the last 50 — and
+both the owner and an admin can read the tail of it. Users get a **Logs** link
+on each app card that has a backend; admins get one beside every running
+instance on the admin page. A static app has no child and therefore no output,
+so its card carries no link and `/apps/<app>/logs` refuses it outright
+([internal/web/logs.go:165](../../internal/web/logs.go)) rather than rendering a
+page that would be permanently empty.
 
 The lines are the app's own `slog` output, unpacked from JSON so the message
 reads first and the structured fields sit underneath. Anything that is not JSON
@@ -275,8 +307,9 @@ repeating.
 Related, smaller: the service-worker cache is also per origin, so co-hosted apps
 share it. That cache holds only the static shell and fingerprinted assets —
 identical for every user, no data — so it is a performance problem rather than a
-privacy one, and the apps now isolate their cache keys by prefix upstream
-(`readerr-v3` / `workoutt-v6`), so they no longer evict each other.
+privacy one, and every app now isolates its cache keys by prefix upstream
+(`readerr-v3`, `workoutt-v6`, `learn-anywhere-builder-cache-v2`,
+`local-sync-template-cache-v2`), so they no longer evict each other.
 
 ### The `/title` SSRF guard
 
@@ -311,13 +344,19 @@ endpoint safe to expose to the public internet.
 
 ### Children currently bind all interfaces, and have no auth
 
+This is about the two apps that have a backend; a static app has no child to
+bind anything.
+
 The children have no authentication at all — they are the original single-user,
 no-auth, permissive-CORS servers. Anyone who can reach one directly has full
 read/write on that user's database with no session and no username. So *where*
-they listen is load-bearing, and today it is wrong: both app binaries do
-`addr := ":" + envOr("PORT", "8080")`, which binds **all interfaces**
-(`0.0.0.0`), not loopback. The supervisor picks a loopback free port and only
-ever dials `127.0.0.1` itself, but it does **not** set `BIND_ADDR` — there is no
+they listen is load-bearing, and today it is wrong: both binaries do
+`addr := ":" + envOr("PORT", "8080")`
+([readerr/backend/main.go:115](../../apps/readerr/backend/main.go),
+[workoutt/backend/main.go:100](../../apps/workoutt/backend/main.go)), which
+binds **all interfaces** (`0.0.0.0`), not loopback. The supervisor picks a
+loopback free port and only ever dials `127.0.0.1` itself, but it does **not**
+set `BIND_ADDR` — there is no
 `BIND_ADDR` handling anywhere in the gateway — so the child binds `0.0.0.0`
 regardless.
 

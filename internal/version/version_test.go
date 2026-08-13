@@ -95,3 +95,61 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// The commit link in the release-notes modal. The interesting cases are the
+// ones that must NOT produce a link: an ssh remote that was never normalised,
+// and a build with no commit at all.
+func TestCommitURL(t *testing.T) {
+	cases := []struct {
+		name string
+		b    AppBuild
+		want string
+	}{
+		{"full hash preferred", AppBuild{Repo: "https://github.com/o/r", Commit: "abc1234", CommitFull: "abc1234def"}, "https://github.com/o/r/tree/abc1234def"},
+		{"short hash when that is all there is", AppBuild{Repo: "https://github.com/o/r", Commit: "abc1234"}, "https://github.com/o/r/tree/abc1234"},
+		{"trailing slash on the repo", AppBuild{Repo: "https://github.com/o/r/", CommitFull: "abc"}, "https://github.com/o/r/tree/abc"},
+		{"no repo", AppBuild{CommitFull: "abc"}, ""},
+		{"no commit", AppBuild{Repo: "https://github.com/o/r"}, ""},
+		{"unnormalised ssh remote is not a link", AppBuild{Repo: "git@github.com:o/r.git", CommitFull: "abc"}, ""},
+		{"file url is not a link", AppBuild{Repo: "file:///srv/r", CommitFull: "abc"}, ""},
+	}
+	for _, c := range cases {
+		if got := c.b.CommitURL(); got != c.want {
+			t.Errorf("%s: CommitURL() = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// The build date, as prose. Ordinals are the whole reason this is not a call to
+// time.Format, and the teens are the whole reason ordinals are not a switch on
+// the last digit.
+func TestBuiltOn(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"2026-07-22T10:00:00Z", "July 22nd"},
+		{"2026-07-01T10:00:00Z", "July 1st"},
+		{"2026-07-03T10:00:00Z", "July 3rd"},
+		{"2026-07-04T10:00:00Z", "July 4th"},
+		{"2026-07-11T10:00:00Z", "July 11th"}, // not 11st
+		{"2026-07-12T10:00:00Z", "July 12th"}, // not 12nd
+		{"2026-07-13T10:00:00Z", "July 13th"}, // not 13rd
+		{"2026-07-21T10:00:00Z", "July 21st"},
+		{"2026-07-23T10:00:00Z", "July 23rd"},
+		{"2026-07-31T10:00:00Z", "July 31st"},
+	}
+	for _, c := range cases {
+		// Rendered in local time, so assert on the parts that cannot shift: a
+		// timestamp at 10:00 UTC is the same calendar day in every zone this
+		// runs in.
+		got := AppBuild{BuiltAt: c.in}.BuiltOn()
+		if !contains(got, c.want) || !contains(got, "2026") {
+			t.Errorf("BuiltOn(%s) = %q, want it to contain %q and the year", c.in, got, c.want)
+		}
+	}
+	// No timestamp, or one that does not parse: no line at all rather than a
+	// wrong one.
+	for _, bad := range []string{"", "not a time", "2026-07-22"} {
+		if got := (AppBuild{BuiltAt: bad}).BuiltOn(); got != "" {
+			t.Errorf("BuiltOn(%q) = %q, want empty", bad, got)
+		}
+	}
+}

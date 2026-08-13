@@ -1,12 +1,16 @@
-// Capturing each app's version and commit at build time.
+// Capturing what a build is: version, commit, repository, release notes.
 //
-// The dashboard badges every app with "which build is this?", and this is where
-// that information is gathered: the commit from the app's own git checkout (if
-// git is available and the source is a repository), and the version from a
-// VERSION file in the app's source root (if it has one). Both are best-effort.
-// An app with neither yields an empty AppBuild, muxbuild still writes the file,
-// and the gateway simply shows no badge — the UI is unchanged when there is
-// nothing to show.
+// The dashboard badges every app with "which build is this?" and offers its
+// changelog, and this is where that information is gathered: the commit and the
+// origin remote from the app's own git checkout (if git is available and the
+// source is a repository), and the version from a VERSION file in the app's
+// source root (if it has one). All of it is best-effort. An app with none of it
+// yields an empty AppBuild, muxbuild still writes the file, and the gateway
+// simply shows no badge — the UI is unchanged when there is nothing to show.
+//
+// The same capture runs once more against the gateway's own checkout, so the
+// version in the page footer can open muxxerr's release notes — see
+// writeGatewayInfo at the bottom of this file.
 //
 // git is deliberately optional here. muxbuild already requires git only for
 // git+ sources; capturing a commit must never turn a working build into a
@@ -18,16 +22,21 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"muxxerr/internal/config"
 	"muxxerr/internal/version"
 )
 
-// captureAppBuild inspects an app's source tree for its version and commit.
+// captureAppBuild inspects a source tree for its version, commit and origin
+// repository. It runs against an app's source, and against the gateway's own
+// checkout with the version thrown away afterwards — see writeGatewayInfo.
 //
 // Commit resolution is git first (the accurate, automatic source), then a plain
 // COMMIT file as a fallback. The fallback exists for environments where git
@@ -46,7 +55,63 @@ func captureAppBuild(ctx context.Context, sourceDir string) version.AppBuild {
 		b.CommitFull = c
 		b.Commit = short(c)
 	}
+	// The origin remote, so the dashboard can turn the commit into a link. Same
+	// best-effort rule as everything else here: no git, no origin, or an origin
+	// this cannot make a browsable URL out of simply means no link. A REPO file
+	// is the fallback for the same reason COMMIT is — the Docker build has no
+	// .git to ask.
+	if u, ok := runGit(ctx, sourceDir, "remote", "get-url", "origin"); ok {
+		b.Repo = repoURL(u)
+	}
+	if b.Repo == "" {
+		b.Repo = repoURL(readShortFile(sourceDir, "REPO"))
+	}
 	return b
+}
+
+// repoURL normalises a git remote into a browsable https URL, or returns "" if
+// it cannot.
+//
+// Three forms arrive here: an https URL, an scp-style `git@host:owner/repo`, and
+// an `ssh://git@host/owner/repo`. The last two are the ones a person actually
+// pushes with, and neither is a URL a browser can follow, so both are rewritten.
+//
+// **Credentials are dropped, not carried through.** A remote of the form
+// `https://token@github.com/owner/repo` is a real thing people have in build
+// agents, and this string ends up in an anchor's href on a page other users can
+// see. Stripping the userinfo is the whole reason this does not just return the
+// input with `.git` trimmed.
+func repoURL(remote string) string {
+	remote = strings.TrimSpace(remote)
+	if remote == "" {
+		return ""
+	}
+	// scp-style: git@github.com:owner/repo.git — not parseable as a URL, so it
+	// is converted before anything else looks at it.
+	if !strings.Contains(remote, "://") {
+		if at := strings.Index(remote, "@"); at >= 0 {
+			if colon := strings.Index(remote[at:], ":"); colon >= 0 {
+				host := remote[at+1 : at+colon]
+				path := remote[at+colon+1:]
+				remote = "ssh://" + host + "/" + strings.TrimPrefix(path, "/")
+			}
+		}
+	}
+	u, err := url.Parse(remote)
+	if err != nil || u.Host == "" || u.Path == "" || u.Path == "/" {
+		return ""
+	}
+	switch u.Scheme {
+	case "https", "http", "ssh", "git":
+		// Every one of these names the same web-visible repository over https.
+	default:
+		return ""
+	}
+	return (&url.URL{
+		Scheme: "https",
+		Host:   u.Hostname(), // drops both userinfo and any port
+		Path:   strings.TrimSuffix(u.Path, ".git"),
+	}).String()
 }
 
 func short(full string) string {
@@ -129,23 +194,69 @@ func (t *task) writeBuildInfo(ctx context.Context) {
 // one is removed, so deleting a changelog removes the button — the dashboard
 // only offers it when there is something to show.
 func (t *task) writeChangelog() {
-	src := t.cfg.SourceDir(t.app)
-	out := t.cfg.AppChangelogPath(t.app)
+	n, err := renderChangelogTo(t.cfg.SourceDir(t.app), t.cfg.AppRuntimeDir(t.app), t.cfg.AppChangelogPath(t.app))
+	if err != nil {
+		fmt.Fprintf(t.out, "# changelog.html: %v\n", err)
+		return
+	}
+	if n > 0 {
+		t.hasChangelog = true
+		fmt.Fprintf(t.out, "# changelog.html: %d bytes from CHANGELOG.md\n", n)
+	}
+}
 
+// renderChangelogTo converts <src>/CHANGELOG.md to HTML at out, creating outDir
+// if it is missing, and returns the number of bytes written. A missing
+// CHANGELOG.md is not an error: it deletes any previously rendered copy and
+// returns 0, so removing a changelog removes the button rather than leaving a
+// stale one behind.
+//
+// The out/outDir pair is what lets one function serve both callers — an app
+// writes into runtime/apps/<name>/, the gateway into the root of runtime/.
+func renderChangelogTo(src, outDir, out string) (int, error) {
 	md, err := os.ReadFile(filepath.Join(src, "CHANGELOG.md"))
 	if err != nil {
-		_ = os.Remove(out) // absent (or unreadable): make sure no stale copy lingers
-		return
+		_ = os.Remove(out)
+		return 0, nil
 	}
 	htmlOut := renderChangelogHTML(string(md))
-	if err := os.MkdirAll(t.cfg.AppRuntimeDir(t.app), 0o755); err != nil {
-		fmt.Fprintf(t.out, "# changelog.html: %v\n", err)
-		return
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return 0, err
 	}
 	if err := os.WriteFile(out, []byte(htmlOut), 0o644); err != nil {
-		fmt.Fprintf(t.out, "# changelog.html: %v\n", err)
+		return 0, err
+	}
+	return len(htmlOut), nil
+}
+
+// writeGatewayInfo records muxxerr's own build metadata and release notes, the
+// same way every app gets them.
+//
+// It reads the directory apps.json was loaded from, which is the gateway's own
+// repository root, and writes runtime/gateway.json plus runtime/changelog.html.
+// Two things it deliberately does NOT do:
+//
+//   - It does not record a version. The gateway's version is the string embedded
+//     from internal/version/VERSION at compile time, and a second source that
+//     could disagree with it is exactly the bug this avoids. Only the commit,
+//     the build time and the repository URL come from here.
+//   - It does not fail the build. A gateway with no release-notes link is a
+//     cosmetic loss; a failed build over one is not.
+//
+// This runs on every invocation, including `-only <app>`, because it describes
+// the gateway rather than any app.
+func writeGatewayInfo(ctx context.Context, cfg *config.Config) {
+	b := captureAppBuild(ctx, cfg.Dir)
+	b.Version = "" // see above: the embedded VERSION is the only source
+	if err := os.MkdirAll(filepath.Dir(cfg.GatewayBuildPath()), 0o755); err != nil {
+		slog.Warn("gateway build info", "error", err)
 		return
 	}
-	t.hasChangelog = true
-	fmt.Fprintf(t.out, "# changelog.html: %d bytes from CHANGELOG.md\n", len(htmlOut))
+	if err := version.WriteAppBuild(cfg.GatewayBuildPath(), b); err != nil {
+		slog.Warn("gateway build info", "error", err)
+		return
+	}
+	if _, err := renderChangelogTo(cfg.Dir, filepath.Dir(cfg.GatewayChangelogPath()), cfg.GatewayChangelogPath()); err != nil {
+		slog.Warn("gateway changelog", "error", err)
+	}
 }

@@ -2,14 +2,24 @@
 //
 // The frontends resolve page links through a base-aware helper, so pages,
 // assets, the manifest and the service worker all move cleanly under a
-// /<user>/<app>/ prefix. Their sync layer does not: getSyncUrl() falls back to
-// the empty string, so fetch(`${base}/sync/push`) becomes a request for
-// /sync/push at the origin root, with no hint of which tenant it belongs to.
+// /<user>/<app>/ prefix. Their sync layer used not to: getSyncUrl() fell back
+// to the empty string, so fetch(`${base}/sync/push`) became a request for
+// /sync/push at the origin root, with no hint of which tenant it belonged to.
 //
-// Rather than require every app to be patched before it can be hosted here
-// (patches/01-sync-base.md is the clean fix, and is worth applying), the
-// gateway recovers the missing context from the Referer. A same-origin fetch
-// from /kieran/readerr/settings/ carries that full path under every browser's
+// Both vendored apps have since taken that fix upstream. getSyncUrl() now
+// falls back to import.meta.env.BASE_URL — the sentinel the gateway rewrites
+// per user, trailing slash trimmed — rather than to the empty string, so a
+// shipped build asks for /kieran/readerr/sync/push directly. A sync URL the
+// user configured by hand still wins over it, which is the case this shim
+// cannot see and does not need to (apps/readerr/frontend/src/lib/sync.ts:39-46,
+// and the same function in workoutt; patches/README.md tracks what was merged
+// and what was not). What
+// follows is therefore a fallback for a fork that has not taken it, and for
+// anything else that addresses the API at the origin root — not the
+// load-bearing mechanism it was written as.
+//
+// The recovery works from the Referer. A same-origin fetch from
+// /kieran/readerr/settings/ carries that full path under every browser's
 // default referrer policy, which is exactly the prefix the request should have
 // had.
 //
@@ -98,8 +108,15 @@ func (g *Gateway) inferInstance(r *http.Request) (string, string, bool) {
 
 // APIPrefixPatterns returns the ServeMux patterns the shim must be mounted on:
 // the union of every app's API prefixes, minus the paths the gateway serves
-// itself. Registering them explicitly is what stops "/sync/push" from being
-// mistaken for the app "push" belonging to the user "sync".
+// itself. Without them a root-absolute /sync/push reaches the catch-all route
+// and is refused there — "sync" is a reserved segment and "push" is not an app
+// (internal/web/routes.go:179-184) — so the cost of leaving one out is a bare
+// 404 at the exact moment somebody's data is trying to reach the server.
+//
+// Note that this walks every app of every kind. A static app has no api_prefixes
+// to contribute today, because applyDefaults fills them in for sync apps only —
+// but one declared by hand in apps.json would mount root API routes that end in
+// serveStatic, i.e. a rewritten FileServer 404. See docs/dev/the-kinds-system.md.
 func APIPrefixPatterns(cfg *config.Config) []string {
 	seen := map[string]bool{}
 	// /healthz belongs to the gateway. The apps' own connection test hits it
@@ -114,7 +131,8 @@ func APIPrefixPatterns(cfg *config.Config) []string {
 			}
 			// A prefix like "/sync/" is a subtree pattern in net/http; an exact
 			// path like "/title" is matched exactly. Both are more specific
-			// than "/{user}/{app}/", so the shim wins the routing contest.
+			// than the "/" the apps are routed from (internal/web/routes.go:88),
+			// so the shim wins the routing contest.
 			seen[p] = true
 			out = append(out, p)
 		}

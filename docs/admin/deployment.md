@@ -9,8 +9,8 @@ running — bootstrapping the admin, users, exports, backups, the security cavea
 ## Quick start
 
 ```bash
-git clone --recursive https://github.com/Kieran-s-Artisnal-Slop-Factory/muxxerr
-cd muxxerr
+git clone --recursive https://github.com/Kieran-s-Artisnal-Slop-Factory/muxxer
+cd muxxer
 cp .env.example .env        # optional: port, timezone, pepper, image
 docker compose up -d
 ```
@@ -24,9 +24,13 @@ image, not building one — but the clone is where `docker-compose.yml`,
 `apps.json` and `.env.example` come from, so you need the repository either way.
 
 If the image name in `docker-compose.yml` does not match wherever this
-repository actually lives, set `MUX_IMAGE` in `.env`. GHCR names are lowercase
-regardless of how the GitHub owner is capitalised, and that mismatch is the most
-common reason `docker compose up` reports a manifest that does not exist.
+repository actually lives, set `MUX_IMAGE` in `.env`. CI derives the name from
+`${{ github.repository }}` — owner *and* repository name
+([.github/workflows/docker.yaml:30](../../.github/workflows/docker.yaml)) —
+while the compose file has a fixed string in it, so a fork, a rename, or an
+owner whose GitHub capitalisation differs from the lowercase GHCR requires the
+override. That mismatch is the most common reason `docker compose up` reports a
+manifest that does not exist.
 
 Then open <http://localhost:8080> and **sign up**.
 
@@ -44,8 +48,12 @@ Three things to expect on that first visit:
    `MUX_PEPPER` section of [.env.example](../../.env.example) now rather than
    after your first restore.
 
-Apps are opt-in per user: nothing is created at sign-up, and an instance
-directory and database appear the first time you add an app from the chooser.
+Apps are opt-in per user: nothing is created at sign-up, adding an app from the
+chooser only records the choice, and the instance directory and database appear
+the first time that app is actually *opened* — `spawn` is what creates the
+directory ([internal/supervisor/supervisor.go:435](../../internal/supervisor/supervisor.go)).
+The two `kind: "static"` apps never get either: no child process, no database,
+nothing under `data/instances/` at all.
 
 To check it is alive without a browser:
 
@@ -64,7 +72,8 @@ docker compose -f docker-compose.build.yml up --build
 The submodule line is optional — the Dockerfile clones any app source that
 arrives empty — but without it you get each app's branch tip rather than the
 commits this repository pins. The first build is slow: `npm ci` plus a full
-Astro build per app, plus a Go compile per app, plus the gateway.
+Astro build for each of the four apps, a Go compile for the two that have a
+backend (readerr and workoutt — the static apps have none), plus the gateway.
 
 ## Building the image, and how the multi-arch cross-compile works
 
@@ -74,8 +83,9 @@ to understand what CI does. Most people pull the prebuilt one and never build.
 **The build is `muxbuild`, not a stack of `RUN` lines.** A single-app image
 (readerr's, workoutt's) can be a `go build` plus an `npm run build`. This one
 cannot: [`muxbuild`](../../cmd/muxbuild) reads [apps.json](../../apps.json),
-compiles each backend, builds each frontend with `--base=/__MUX__`, and then
-**refuses to publish a `dist` in which that sentinel is missing** — a failure
+compiles the backend of every `sync` app, builds every app's frontend with
+`--base=/__MUX__`, and then **refuses to publish a `dist` in which that
+sentinel is missing** — a failure
 that is otherwise invisible until a user opens the app and every asset 404s. So
 the [Dockerfile](../../Dockerfile) runs `muxbuild` rather than paraphrasing it.
 
@@ -146,10 +156,15 @@ builds and runs but is not the commit this repo pins. That fallback clones
 nested checkout to export anything.
 
 The image also stamps a build identity into the gateway's startup splash
-(`MUX_COMMIT` build-arg) and a version/commit badge onto each app on the
-dashboard. Because `.dockerignore` drops `.git`, that wiring is file- and
-build-arg-based rather than git-based — see
+(`MUX_COMMIT` build-arg), a version/commit badge onto each app on the
+dashboard, and the gateway's own version into the footer of every page, where it
+opens muxxerr's release notes. Because `.dockerignore` drops `.git`, that wiring
+is file- and build-arg-based rather than git-based — see
 [versioning.md](../dev/versioning.md) for what to set and how it flows through.
+One consequence is worth knowing when you build your own image: `muxbuild` has
+no `.git` to read either, so `runtime/gateway.json` carries no commit, and
+`MUX_COMMIT` is the only thing that puts a hash in that footer modal
+([internal/web/web.go:237](../../internal/web/web.go)).
 
 ## Changing the port
 
@@ -219,13 +234,21 @@ ports 80 and 443 reach it.
 
 ```caddy
 mux.example.com {
-	reverse_proxy mux:8080
+	reverse_proxy 127.0.0.1:8080
 }
 ```
 
 That is the whole thing. It obtains a certificate, redirects HTTP to HTTPS,
 proxies everything, preserves `Host`, sets `X-Forwarded-For` and
 `X-Forwarded-Proto`, applies no body limit and no upstream read timeout.
+
+`127.0.0.1:8080` rather than `mux:8080` is the load-bearing detail. The compose
+block below gives Caddy the gateway's own network namespace, so the two really
+are one network stack — but the service name still resolves to the container's
+*bridge* address, and a connection made to it arrives with that address as the
+peer. The gateway would then see a non-loopback peer and ignore
+`X-Forwarded-For` (§2 below). Dialling loopback explicitly is what makes the
+claim in the comment true.
 
 **Compose additions** — add to `docker-compose.yml`:
 
@@ -234,8 +257,9 @@ services:
   caddy:
     image: caddy:2-alpine
     # Share the mux container's network namespace. This is not a stylistic
-    # choice: it makes Caddy reach the gateway over 127.0.0.1, which is the
-    # only way X-Forwarded-For is honoured. See "Client IP" below.
+    # choice: it is what makes the Caddyfile's 127.0.0.1:8080 reach the
+    # gateway at all, and a loopback peer is the only way X-Forwarded-For is
+    # honoured. See "Client IP" below.
     network_mode: "service:mux"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
@@ -326,9 +350,11 @@ you pick decides whether that second key means anything:
   Peer is `127.0.0.1`, the header is honoured with no configuration, per-IP
   throttling works as designed. The simplest correct arrangement.
 - **Proxy sharing the gateway's network namespace** (`network_mode:
-  "service:mux"`, as in the Caddy config above). Peer is `127.0.0.1` again,
-  because it genuinely is the same network stack. Also needs no configuration,
-  which is why the compose snippet uses it.
+  "service:mux"`, as in the Caddy config above) **and dialling `127.0.0.1`**.
+  Peer is loopback, because it genuinely is the same network stack, so this
+  needs no configuration either — which is why the compose snippet uses it.
+  Address the upstream by loopback rather than by service name: the name
+  resolves to the container's bridge address and puts you in the next case.
 - **Proxy in a container on a shared bridge network.** Peer is the proxy's
   address on that network — `172.18.0.3` or similar. Without configuration the
   header is ignored and **every login attempt from every user collapses onto
@@ -599,7 +625,7 @@ Every symptom here maps to one of the four things above, or to a config mismatch
 | First `/sync/pull` on a big library → 504 | proxy read timeout in seconds | give the upstream minutes, or remove it (§3) |
 | First `/sync/push` → 413 | proxy body cap below 256 MiB (nginx default 1 MB; Cloudflare 100 MB) | raise it to ≥256 MiB (§4) |
 | Cloudflare → 524 on first sync | origin sends nothing for ~100 s | Enterprise-only knob; expect it on very large first syncs |
-| One throttle locks out everyone | proxy on a bridge network, its IP not trusted | set `trusted_proxies`, or share the gateway's netns (§2) |
+| One throttle locks out everyone | proxy on a bridge network, its IP not trusted — including a shared-netns proxy that dials the gateway by service name | set `trusted_proxies`, or share the gateway's netns *and* proxy to `127.0.0.1` (§2) |
 | Unpatched app's sync 404s only through the proxy | `Host` rewritten to `$proxy_host` | preserve `Host` (`$host`) — the shim's same-origin guard needs it |
 | PWA won't install / SSO redirect on manifest | an outer SSO layer gating the sub-pages | gate only the root (see Pangolin above) |
 | `manifest unknown` on `docker compose up` | `MUX_IMAGE` case/owner mismatch | set `MUX_IMAGE` (GHCR is lowercase) |
@@ -615,6 +641,11 @@ With the compose setup, `data/` is a bind mount and is right there on the host:
 ./data/pepper.key                          the key that makes mux.db useful
 ./data/instances/<user>/<app>/<app>.db     every user's app data
 ```
+
+That third line covers the apps with a backend only. A `kind: "static"` app has
+no server-side database and no instance directory, so there is nothing of it in
+`data/` to back up — whatever the user has is in their browser, and only the
+app's own export can get it out.
 
 Stop the container, copy the directory, start it again. Do not copy a `.db`
 while an instance is running — WAL mode means the main file alone can be missing

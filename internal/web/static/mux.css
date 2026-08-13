@@ -470,6 +470,36 @@ code {
 	color: var(--text-muted);
 }
 
+/* The gateway's own version, and the way into its release notes. Styled as
+   quiet text rather than a button because it sits in the footer and is not
+   something anyone came here to press — but it is underlined on hover and
+   focusable, so it does not hide the fact that it does something. The static
+   variant is the <span> used when there is no rendered CHANGELOG to open: it
+   drops the pointer cursor and, being a span, never takes focus — but the
+   hover rule below still reaches it, so on a checkout that has not been
+   through muxbuild the version underlines like a control and then does
+   nothing. */
+.footer-version {
+	appearance: none;
+	background: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+	border-radius: var(--radius-sm);
+}
+
+.footer-version:hover,
+.footer-version:focus-visible {
+	color: var(--text);
+	text-decoration: underline;
+}
+
+.footer-version--static {
+	cursor: default;
+}
+
 /* ------------------------------------------------------------------ *
  * Alerts
  * ------------------------------------------------------------------ */
@@ -997,7 +1027,9 @@ button.link-quiet {
 }
 
 /* ------------------------------------------------------------------ *
- * Release-notes modal (an app's CHANGELOG.md, rendered at build time)
+ * Release-notes modal — one dialog, used by the app cards and by the
+ * gateway's own version in the footer (a CHANGELOG.md rendered to HTML at
+ * build time by muxbuild)
  * ------------------------------------------------------------------ */
 
 dialog.changelog-dialog {
@@ -1034,6 +1066,46 @@ dialog.changelog-dialog[open] {
 	margin: 0;
 	font-size: var(--fs-lg);
 }
+
+/* Which build these notes describe: the date in prose, the commit as a chip.
+   Smaller and muted, directly under the title, because it answers "of what?"
+   without competing with the notes themselves. */
+.changelog-dialog__build {
+	display: flex;
+	align-items: center;
+	gap: var(--s-2);
+	flex-wrap: wrap;
+	margin: 0;
+	padding: 0 var(--s-4) var(--s-2);
+	font-size: var(--fs-xs);
+	color: var(--text-muted);
+}
+
+/* The commit chip. Same pill as .build-badge, but this one is a link — so it
+   takes a pointer, an accent colour on hover, and a real focus ring. When there
+   is no repository URL to link to, the same markup renders as a <span> and
+   inherits only the resting style below. */
+.build-chip {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	font-family: var(--font-mono);
+	font-size: var(--fs-xs);
+	color: var(--text-muted);
+	background: var(--surface-2);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-full);
+	padding: 0.1em 0.6em;
+	white-space: nowrap;
+	text-decoration: none;
+}
+
+a.build-chip:hover,
+a.build-chip:focus-visible {
+	color: var(--accent);
+	border-color: var(--accent);
+}
+
 .changelog {
 	padding: var(--s-2) var(--s-4) var(--s-4);
 	overflow-y: auto;

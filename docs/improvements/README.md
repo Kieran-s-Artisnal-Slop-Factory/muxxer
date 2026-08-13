@@ -17,6 +17,9 @@ until the work lands they describe something the code does **not** do:
 
 - [static-kind-expansion.md](static-kind-expansion.md) — the static kind can
   only build Astro. A `framework` key, and a builder per framework.
+- [further-cleanup.md](further-cleanup.md) — five places where the code says the
+  same thing twice, ranked by value against risk. One of them has already
+  diverged, which is what makes it a finding rather than an aesthetic.
 
 Every finding names the file and line it is in, says what it costs in concrete
 terms, and — importantly — says whether something already mitigates it. A

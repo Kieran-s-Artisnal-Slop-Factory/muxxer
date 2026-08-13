@@ -5,9 +5,13 @@
 // of a user. Rather than teach every app about tenancy, the gateway keeps
 // that illusion intact and does the translation at the edge:
 //
-//   - Each (user, app) pair gets its own child process and its own SQLite
-//     file, so isolation is a property of the operating system rather than of
-//     a WHERE clause somebody has to remember to write.
+//   - Each (user, app) pair of a sync app gets its own child process and its
+//     own SQLite file, so isolation is a property of the operating system
+//     rather than of a WHERE clause somebody has to remember to write. A
+//     static app has neither: nothing is spawned, and its data never leaves
+//     the browser. Everything else here — the prefix, the login, the
+//     ownership check, the rewriting — applies to both kinds; the process is
+//     the whole of the difference. See docs/dev/the-kinds-system.md.
 //   - Requests are proxied with the /<user>/<app> prefix stripped, so the
 //     child still believes it is mounted at the root.
 //   - Responses are rewritten on the way out, replacing the sentinel base the
@@ -138,8 +142,16 @@ type reqCtx struct {
 	app          *config.App
 	prefix       string // "/kieran/readerr"
 	upstreamPath string // the path with the prefix stripped, always starts with /
-	isAPI        bool
-	target       *url.URL
+	// isAPI is computed for every request of either kind (see serve, below), but
+	// only the proxy path acts on it — three places: the Rewrite hook above, the
+	// request-body cap in serve, and modifyResponse in rewrite.go. The static
+	// path ignores it entirely, so a static app that sets api_prefixes gets an
+	// isAPI that is true and changes nothing about how its response is handled
+	// (see rewriteRecorder in rewrite.go). It is false for a static app only
+	// because api_prefixes is defaulted for sync apps alone, which is a default,
+	// not a rule.
+	isAPI  bool
+	target *url.URL
 	// acceptsGzip records what the ORIGINAL client asked for. We strip
 	// Accept-Encoding before the request reaches the child so that rewritable
 	// responses arrive as plain text, which makes this the only surviving
@@ -164,7 +176,14 @@ func requestCtx(ctx context.Context) *reqCtx {
 	return rc
 }
 
-// Handler serves /{user}/{app}/... — mount it on those patterns.
+// Handler serves /{user}/{app}/...
+//
+// It takes the two segments from r.PathValue("user") and r.PathValue("app")
+// rather than re-parsing the path, so it works whether a ServeMux pattern set
+// them or a caller did. Today it is the latter: the router mounts this on "/"
+// and sets both values by hand after validating them, because the segments have
+// to be canonicalised before anything authorises against them
+// (internal/web/routes.go:88-125).
 func (g *Gateway) Handler() http.Handler {
 	return http.HandlerFunc(g.serve)
 }

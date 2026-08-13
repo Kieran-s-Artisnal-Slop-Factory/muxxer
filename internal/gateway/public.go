@@ -35,7 +35,10 @@ import (
 // as "identical for all users and not worth hiding" — that is the whole test.
 // The manifest is the one that must be here; the icons are here because the
 // manifest references them and a PWA install prompt fetches them the same
-// credential-less way.
+// credential-less way. robots.txt is the odd one out — a crawler carries no
+// session at all, so without an entry here it is answered with a login redirect
+// rather than the file — and it is belt to the braces of the gateway's own
+// /robots.txt, which already disallows the whole origin (internal/web.HandleRobots).
 var publicAssets = map[string]bool{
 	"manifest.webmanifest": true,
 	"manifest.json":        true,
@@ -128,7 +131,15 @@ func publicContentType(name string) string {
 	}
 }
 
-// PublicAssetNames is used by the dashboard to find an app's icon on disk.
+// PublicAssetNames returns the allowlist, in no particular order.
+//
+// It currently has no callers anywhere in the repository. It is kept exported
+// because the alternative to asking this package which names are public is a
+// second copy of the list somewhere else, which is exactly the drift the
+// allowlist exists to prevent — but an unused exported function is a claim
+// about a consumer that does not exist, so delete it rather than leave this
+// comment lying if one never appears. The dashboard's icon lookup is FindIcon,
+// below, which is a different question.
 func PublicAssetNames() []string {
 	out := make([]string, 0, len(publicAssets))
 	for name := range publicAssets {

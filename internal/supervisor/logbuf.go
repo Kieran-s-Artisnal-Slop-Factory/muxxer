@@ -1,7 +1,7 @@
 // A short, in-memory tail of each instance's output.
 //
 // When somebody's app misbehaves, the useful question is "what did my instance
-// say?" — and the honest answer today is "read the gateway's log and grep for
+// say?" — and the honest answer used to be "read the gateway's log and grep for
 // your username", which is not something to ask of the person whose reading
 // list will not sync. So every line a child writes is kept in a small ring
 // buffer alongside being logged, and the owner can read the last few dozen.
@@ -104,9 +104,15 @@ func (s *Supervisor) Logs(username, app string, n int) []LogLine {
 	return ring.tail(n)
 }
 
-// ForgetLogs drops an instance's buffer. Called when a user removes an app or
-// an account is deleted, so a stopped tenant's output does not sit in memory
-// indefinitely.
+// ForgetLogs drops an instance's buffer.
+//
+// Called when an app is removed (web.HandleRemoveApp) and when an account is
+// deleted (web.HandleAdminDeleteUser). Stopping the child is not enough on its
+// own: the tail survives the process, so without this a re-added app would open
+// its log page on lines written before the removal — describing an instance the
+// user believes they got rid of. Forgetting a key that is not there is a no-op,
+// which is why the delete-account path can sweep every configured app rather
+// than working out which ones ever ran.
 func (s *Supervisor) ForgetLogs(username, app string) {
 	s.logMu.Lock()
 	delete(s.logs, instanceKey(username, app))

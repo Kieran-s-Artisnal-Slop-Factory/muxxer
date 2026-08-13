@@ -2,6 +2,11 @@
 // into multi-tenant ones: one OS process and one SQLite file per (user, app)
 // pair.
 //
+// Sync apps only. A static app has no backend to run, so Ensure refuses it with
+// ErrNotSupervised rather than inventing an instance for it, and the gateway
+// serves it off disk instead — nothing here has a static app in its maps, which
+// is why the janitor, the crash damper and always-on startup never see one.
+//
 // The apps know nothing about any of this. They are configured entirely by
 // environment — DB_PATH, PORT, STATIC_DIR — they serve root-anchored routes,
 // and they answer a health path once their migrations have run. That contract
@@ -766,8 +771,11 @@ func (i *Instance) Touch() {
 	i.mu.Unlock()
 }
 
-// DBPath is the SQLite file this instance owns — the admin export path when
-// the app has no /backup endpoint.
+// DBPath is the SQLite file this instance owns, as handed to the child in
+// DB_PATH. Note that the export and the database tools deliberately do NOT come
+// through here: they rebuild the same path from config, because both have to
+// work for an instance that is not running and so has no Instance at all — see
+// internal/gateway/export.go.
 func (i *Instance) DBPath() string { return i.dbPath }
 
 // Dir is the instance's private data directory.

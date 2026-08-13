@@ -66,6 +66,36 @@ git submodule update --init --recursive
 perfectly, right up to the moment somebody clicks Export in the builder and gets
 "the reader template is missing".
 
+### What `docker build` does when they are empty
+
+`docker build` receives a build *context*, not a git repository, and
+`.dockerignore` drops every `.git` — so nothing inside the image can run
+`git submodule update`. If you clone this repository without `--recurse-submodules`
+and build the image, the app directories arrive empty and there is no way for the
+build to recover the pinned commits.
+
+So the Dockerfile has a fallback ([Dockerfile:106-121](../../Dockerfile)): for
+each entry in `.gitmodules`, if the directory is empty it clones the URL directly
+with `--depth 1 --recurse-submodules --shallow-submodules`, at the branch named
+there. `.gitmodules` is kept out of `.dockerignore` for exactly this — it is the
+only place the app repository URLs are written down.
+
+**Know what that costs.** It clones the branch **tip**, not the commit this
+repository pins, because resolving the pinned SHA needs the `.git` that was just
+excluded. Same directory name, same app, possibly different software: the exact
+property the submodule form exists to guarantee, given up silently and with a
+green build. It is a convenience for "I cloned this and want to try it", not a
+reproducible build.
+
+Check out the submodules on the host first and the fallback does nothing: the log
+prints `using the checkout from the build context` per app and nothing is
+fetched. CI does this (`submodules: recursive`,
+[docker.yaml:45-51](../../.github/workflows/docker.yaml)), so the published
+images *are* built from the pinned commits.
+
+The same missing `.git` is why app version badges in the image come from
+`COMMIT` files rather than from git — see [versioning.md](versioning.md).
+
 ### Pulling other people's changes
 
 `git pull` alone updates this repository and leaves every submodule where it

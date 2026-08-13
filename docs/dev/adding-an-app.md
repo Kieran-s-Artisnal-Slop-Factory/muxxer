@@ -44,28 +44,39 @@ This is readerr's entry with commentary. Strip the comments before pasting.
 
   // Shown in the app chooser. Title defaults to name if omitted.
   "title": "Readerr",
-  "description": "Reading list, weekly triage and notes.",
+  "description": "Reading list, weekly triage and notes. Local-first; the server is a sync target.",
 
   // "sync" = Go backend + frontend. "static" = frontend only, no child process.
+  // Omitting it means "sync" — see the-kinds-system.md on why a missing kind
+  // silently produces the larger behaviour rather than the smaller one.
   "kind": "sync",
 
-  // The app's repository root, relative to apps.json (absolute also works).
-  "source": "../readerr",
+  // The app's repository root, relative to apps.json (absolute also works),
+  // or a "git+https://…" URL fetched at build time. app-sources.md is the
+  // whole of that field.
+  "source": "apps/readerr",
   // Relative to source. Default "backend" and "frontend"; listed for clarity.
+  // Note backend_dir is only defaulted for kind: "sync"; frontend_dir is
+  // defaulted for both.
   "backend_dir": "backend",
   "frontend_dir": "frontend",
 
   // The sentinel the frontend was built with. muxbuild passes this to
   // `astro build --base=`, and the gateway substitutes it for the real
-  // per-user prefix in HTML and JS responses. Empty disables rewriting
-  // entirely — only correct if every asset URL is relative, which for an
-  // Astro build it is not.
+  // per-user prefix in HTML and JS responses. Defaults to "/__MUX__", and
+  // writing "" does NOT turn rewriting off — an empty value is replaced by
+  // that default at load time (config.go:264-266), so rewriting cannot be
+  // disabled from apps.json at all. Must start with "/".
   "base_placeholder": "/__MUX__",
 
   // Polled after spawn until it answers; that is how "ready" is defined.
+  // Defaults to /healthz for a sync app.
   "health_path": "/healthz",
-  // Proxied by the admin export. Empty means "copy the database file", which
-  // is riskier — see patches/05-hardening.md on torn backups.
+  // DEAD FIELD — nothing in this repository reads it, for either kind. The
+  // admin export does not proxy to the app: it snapshots the database file
+  // directly with `VACUUM INTO`, precisely to avoid the torn-backup race an
+  // app's own /backup has (internal/gateway/export.go:1-16). Both shipped
+  // apps still declare it; you can leave it out of a new app entirely.
   "backup_path": "/backup",
   // Filename inside data/instances/<user>/readerr/. Defaults to <name>.db.
   "db_file": "readerr.db",
@@ -74,8 +85,11 @@ This is readerr's entry with commentary. Strip the comments before pasting.
   // frontend. These get no-store cache headers, are exempt from HTML/JS
   // rewriting, and are what the Referer shim recognises as a root-absolute
   // API call. Miss one and that endpoint 404s whenever the client calls it
-  // root-absolutely. Trailing slash = prefix match; no slash = that path.
-  // Cross-check against the app's route table in backend/main.go.
+  // root-absolutely. Trailing slash = prefix match; no slash = that exact
+  // path (or that path with a query string) — isAPIPath, gateway.go:340-353.
+  // Defaults to ["/sync/", "/healthz", "/backup"] for a sync app; set it and
+  // you replace that list rather than adding to it. Cross-check against the
+  // app's route table in backend/main.go.
   "api_prefixes": ["/sync/", "/healthz", "/backup", "/title", "/dbsize"],
 
   // Extra environment for the child. DB_PATH, PORT and STATIC_DIR are always
@@ -83,7 +97,9 @@ This is readerr's entry with commentary. Strip the comments before pasting.
   // point two users at one database.
   "env": {},
 
-  // Stop the instance after this long with no requests. "0s" = never.
+  // Stop the instance after this long with no requests. "0s" = never — and so
+  // does omitting the key, since the zero value is "never stop". There is no
+  // default timeout.
   "idle_timeout": "30m",
   // Start at gateway boot and never stop. Required for background work.
   "always_on": false,
@@ -101,7 +117,7 @@ This is readerr's entry with commentary. Strip the comments before pasting.
 
 ### Finding `api_prefixes`
 
-Read the app's route registrations. For readerr, `backend/main.go` lines 82-106:
+Read the app's route registrations. For readerr, `backend/main.go` lines 84-104:
 
 ```
 GET  /healthz      POST /sync/push    GET /sync/pull
@@ -110,7 +126,7 @@ GET  /title        GET  /dbsize
 ```
 
 which collapses to `["/sync/", "/healthz", "/backup", "/title", "/dbsize"]`.
-workoutt's (`main.go` lines 79-88) collapses to
+workoutt's (`backend/main.go` lines 80-89) collapses to
 `["/sync/", "/healthz", "/backup", "/push/"]`.
 
 Anything the app registers under `/` after those is the static frontend
@@ -171,6 +187,16 @@ get is per-user *data*: IndexedDB is per-origin, so two users on the same
 browser profile share the offline-only app's storage. That is a real limitation
 of static apps here, and the reason `kind: "static"` is not the easy way to
 avoid running a backend.
+
+It follows that a static app's card offers no **Logs**, no **Explore database**
+and no **Download data**, and reports itself permanently *Running* — there is no
+process to be asleep and no server-side database to hand over
+(`internal/web/handlers.go:105`, `:114-120`). The two export endpoints refuse it
+outright rather than falling through to the exporter, which used to answer with
+a 404 about an instance that had "never been opened" — a plausible-sounding lie
+about a database that could never have existed (`handlers.go:220-223`,
+`admin.go:372-375`). If you are adding a static app and expecting those links,
+they are gone on purpose.
 
 ### The two shipped static apps
 
@@ -278,12 +304,15 @@ go run ./cmd/mux -config apps.json
 the result to `runtime/apps/<name>/dist`. Rebuild after changing an app's
 source **or** its `base_placeholder`; the sentinel is baked into the build.
 
-`muxbuild` also records the app's commit (from its git checkout) and version
-(from an optional `VERSION` file in the app's source root) to
-`runtime/apps/<name>/build.json`, which the dashboard shows as a small badge on
-the app's card; and if the source root has a `CHANGELOG.md`, it renders that to
-HTML for a **Release notes** modal on the card. Nothing to configure — no
-`VERSION`/`CHANGELOG.md` and no git just means no badge and no button. See
+`muxbuild` also records the app's commit, build time and `origin` remote (from
+its git checkout) and its version (from an optional `VERSION` file in the app's
+source root) to `runtime/apps/<name>/build.json`, which the dashboard shows as a
+small badge on the app's card; and if the source root has a `CHANGELOG.md`, it
+renders that to HTML for a **Release notes** modal, whose header line turns the
+build date into prose and the commit into a link to that exact commit in the
+app's repository. Nothing to configure — no `VERSION`/`CHANGELOG.md` and no git
+just means no badge and no button, and an app whose remote cannot become a
+browsable URL just gets the hash as plain text. See
 [versioning.md](versioning.md).
 
 Then add the app to your account from the chooser at `/`. Adding it creates
@@ -294,6 +323,8 @@ do.
 
 - [ ] Name is lowercase, URL-safe, and not reserved (`config.Reserved`)
 - [ ] `source` resolves relative to `apps.json`
+- [ ] `frontend_dir` points at the directory holding `package.json` — `"."` if
+      the repository *is* the Astro project, since the default is `frontend`
 - [ ] `api_prefixes` matches the backend's route table exactly
 - [ ] `always_on` is true if and only if the app does background work
 - [ ] `guarded_routes` covers every endpoint that fetches a caller-supplied URL
@@ -308,6 +339,8 @@ do.
 |---|---|
 | Blank page, 404s for `/_astro/*` | frontend built without `--base` (used `npm run build`, not `muxbuild`), or `base_placeholder` does not match what it was built with |
 | App loads, sync 404s | endpoint missing from `api_prefixes` |
+| `muxbuild` aborts with `app "x" is static but has no frontend at …/frontend` | `frontend_dir` left at its default for a repository that *is* the Astro project — set `"."`. It aborts the whole build, not just that app, because for a static app the frontend is the app |
+| A static app's card has no Logs, no Explore database and no Download data | deliberate, not a regression — there is no process and no server-side database, so all three would be dead ends (`internal/web/handlers.go:114-120`) |
 | Sync works in one browser, not another | the `Referer` shim losing the header — only affects an *unpatched* app; the vendored apps derive the sync base from `BASE_URL` and don't rely on the shim (see [patches/README.md](../../patches/README.md)) |
 | Instance never becomes ready | `health_path` wrong, or the child is failing at startup — check the gateway log for the child's stderr |
 | Background work stops overnight | `always_on` missing, or set without `idle_timeout: "0s"` |

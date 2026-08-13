@@ -13,9 +13,11 @@
 // app) — costs a full minute of node and ~5 MB per pair, and would have to be
 // re-run whenever a user is added.
 //
-// API responses are deliberately NOT rewritten. They are the user's own data,
-// and a note that happened to contain the sentinel string must not be quietly
-// edited in transit.
+// API responses from a child are deliberately NOT rewritten. They are the
+// user's own data, and a note that happened to contain the sentinel string must
+// not be quietly edited in transit. That exemption belongs to the proxy path
+// alone: files served from disk go through rewriteRecorder at the bottom of
+// this file, which has no such branch.
 package gateway
 
 import (
@@ -280,6 +282,15 @@ func (g *Gateway) serveStatic(w http.ResponseWriter, r *http.Request, rc *reqCtx
 // rewriteRecorder buffers a static file response so the same substitution can
 // be applied to it as to a proxied one. Non-rewritable types stream straight
 // through untouched, so images and fonts are never buffered.
+//
+// It serves both kinds: serveStatic above for a static app, and
+// ServePublicAsset in public.go for every app's manifest — which is how a
+// manifest picks up the tenant's prefix at all. Note the asymmetry with
+// modifyResponse: there is no rc.isAPI escape here, so EVERY rewritable body
+// that comes off disk is substituted, application/json included. That is
+// load-bearing rather than an oversight — the manifest is JSON — but it does
+// mean a shipped file is not a safe place for anything that may legitimately
+// contain the sentinel. See docs/dev/the-kinds-system.md.
 type rewriteRecorder struct {
 	http.ResponseWriter
 	rc       *reqCtx

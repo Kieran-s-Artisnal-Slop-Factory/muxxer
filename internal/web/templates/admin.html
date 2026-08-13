@@ -105,6 +105,13 @@
 											{{range $app := $u.Apps}}
 												<li>
 													<code>{{$app.Name}}</code>
+													{{/*
+														A static app is listed but has no export link: it keeps
+														everything in the browser, so there is no file on the
+														server to send. "no database" is the honest answer — an
+														export link that 404s reads as data lost rather than
+														data that was never there.
+													*/}}
 													{{if $app.ExportURL}}
 														<a class="link-quiet" href="{{$app.ExportURL}}"
 															download>export<span class="sr-only"> {{$app.Name}} database for {{$u.Username}}</span></a>

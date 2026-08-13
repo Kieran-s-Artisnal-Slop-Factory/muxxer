@@ -145,6 +145,22 @@ has "added date rendered" "$DASH" '<dt>Added</dt>'
 has "database size rendered" "$DASH" '<dt>Database</dt>'
 has "logs link rendered" "$DASH" '/apps/readerr/logs'
 
+echo "── version and release notes ─────────────────────────────"
+# The footer's version is a control, not decoration: it opens muxxerr's own
+# release notes. Both halves are asserted because either can rot on its own —
+# muxbuild not writing runtime/changelog.html leaves a version with no modal,
+# and a template change can leave a modal nothing opens.
+FOOT=$(curl -s -b j1.txt $B/)
+has "footer carries the gateway version" "$FOOT" 'class="footer-version"'
+has "and it opens the gateway's release notes" "$FOOT" 'data-open-dialog="notes-mux"'
+has "the gateway's own modal is rendered" "$FOOT" 'id="notes-mux"'
+has "an app's release notes say when it was built" "$FOOT" 'Built [A-Z][a-z]* [0-9]*[a-z][a-z],'
+has "and link the commit to its repository" "$FOOT" 'class="build-chip" href="https://github.com/'
+has "commit links leave safely" "$FOOT" 'rel="noopener noreferrer"'
+hasnt "the old footer tagline is gone" "$FOOT" 'one process and one database per person'
+# The version is public: it shows on the login page, where there is no session.
+has "version shows to a signed-out visitor" "$(curl -s $B/login)" 'class="footer-version"'
+
 echo "── log viewer ────────────────────────────────────────────"
 is "owner can read their own logs" "$(code -b j1.txt $B/apps/readerr/logs)" "200"
 has "log lines rendered" "$(curl -s -b j1.txt $B/apps/readerr/logs)" 'class="logline'

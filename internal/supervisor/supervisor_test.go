@@ -418,6 +418,32 @@ func TestInstancePathsAndTouch(t *testing.T) {
 
 // ------------------------------------------------------------------ logging
 
+// Removing an app or deleting an account must take the log tail with it. The
+// buffer outlives the process it describes, so without this a re-added app
+// opens its log page on lines from before the removal — output the user
+// believes they got rid of, attributed to an instance that no longer exists.
+func TestForgetLogsDropsTheTail(t *testing.T) {
+	s := newTestSupervisor(t)
+	s.record(instanceKey("kieran", "readerr"), "stdout", "before the removal")
+	s.record(instanceKey("alex", "readerr"), "stdout", "somebody else's line")
+
+	if got := s.Logs("kieran", "readerr", 10); len(got) != 1 {
+		t.Fatalf("recorded line not readable back: %d lines", len(got))
+	}
+	s.ForgetLogs("kieran", "readerr")
+	if got := s.Logs("kieran", "readerr", 10); len(got) != 0 {
+		t.Errorf("after ForgetLogs, Logs = %d lines, want 0", len(got))
+	}
+	// Scoped to one (user, app) pair, not to the app.
+	if got := s.Logs("alex", "readerr", 10); len(got) != 1 {
+		t.Errorf("ForgetLogs took another user's buffer with it: %d lines", len(got))
+	}
+	// Idempotent: the delete-account path sweeps every configured app without
+	// working out which ones ever ran.
+	s.ForgetLogs("kieran", "readerr")
+	s.ForgetLogs("nobody", "never-ran")
+}
+
 func TestLineLoggerSplitsAndFlushes(t *testing.T) {
 	var got []string
 	l := &lineLogger{emit: func(s string) { got = append(got, s) }}

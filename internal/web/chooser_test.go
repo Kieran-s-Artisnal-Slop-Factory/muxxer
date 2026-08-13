@@ -23,7 +23,8 @@ func TestChooserRendersBuildBadge(t *testing.T) {
 			Name: "readerr", Title: "Readerr", Description: "Reading list",
 			URL: "/alice/readerr/", Running: true, Added: "1 Jan 2026", Size: "1 KB",
 			Build: "1.4.0 · 3035d7f2a", BuildTitle: "commit 3035d7f2a6b1",
-			Changelog: template.HTML("<h1>1.4.0</h1>\n<ul>\n<li>a change</li>\n</ul>\n"),
+			Notes: &releaseNotes{ID: "readerr", Title: "Readerr",
+				HTML: template.HTML("<h1>1.4.0</h1>\n<ul>\n<li>a change</li>\n</ul>\n")},
 		}},
 		Available: []availableApp{{
 			Name: "workoutt", Title: "Workoutt", Description: "Workouts",
@@ -131,7 +132,12 @@ func TestChooserRendersReleaseNotesDialog(t *testing.T) {
 		Username: "alice",
 		Installed: []installedApp{{
 			Name: "readerr", Title: "Readerr", URL: "/alice/readerr/",
-			Changelog: template.HTML("<h1>1.4.0</h1>\n<ul>\n<li>a change</li>\n</ul>\n"),
+			Notes: &releaseNotes{
+				ID: "readerr", Title: "Readerr",
+				Built: "July 22nd, 2026", Commit: "fd8dc21f2",
+				CommitURL: "https://github.com/example/readerr/tree/fd8dc21f27f69417db07fd0f1e08390e129ceb4b",
+				HTML:      template.HTML("<h1>1.4.0</h1>\n<ul>\n<li>a change</li>\n</ul>\n"),
+			},
 		}},
 	}
 	render := func() string {
@@ -148,6 +154,10 @@ func TestChooserRendersReleaseNotesDialog(t *testing.T) {
 		`<dialog class="changelog-dialog" id="notes-readerr"`, // the modal
 		`<li>a change</li>`,                                   // the rendered changelog HTML, unescaped
 		`method="dialog"`,                                     // the no-JS close button
+		"Built July 22nd, 2026",                               // the build line, as prose
+		`class="build-chip"`,                                  // the commit chip
+		`href="https://github.com/example/readerr/tree/fd8dc21f27f69417db07fd0f1e08390e129ceb4b"`,
+		`rel="noopener noreferrer"`, // it leaves the gateway, so it leaves safely
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("release-notes modal missing %q", want)
@@ -157,7 +167,7 @@ func TestChooserRendersReleaseNotesDialog(t *testing.T) {
 	// No changelog → no trigger button and no dialog element. (Check the actual
 	// markup, not the bare class name, which also appears in the always-present
 	// wiring script.)
-	v.Installed[0].Changelog = ""
+	v.Installed[0].Notes = nil
 	out = render()
 	if strings.Contains(out, `data-open-dialog="notes-`) ||
 		strings.Contains(out, `<dialog class="changelog-dialog"`) {

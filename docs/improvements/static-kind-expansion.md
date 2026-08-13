@@ -95,7 +95,7 @@ before implementing, and pin the versions you re-run against.
 ### The config field
 
 A second string enum beside `Kind`, in the same file and the same shape
-([config.go:21-33](../../internal/config/config.go)):
+([config.go:23-35](../../internal/config/config.go)):
 
 ```go
 // Framework selects which builder muxbuild uses for an app's frontend. It is
@@ -116,7 +116,7 @@ const (
 ```
 
 and one field on `App`, next to `FrontendDir`
-([config.go:105](../../internal/config/config.go)), because that is the other
+([config.go:107](../../internal/config/config.go)), because that is the other
 field only the builder reads:
 
 ```go
@@ -148,7 +148,7 @@ In `apps.json`:
 ```
 
 **Backwards compatibility is not optional here.** `apps.json` is parsed with
-`DisallowUnknownFields` ([config.go:191](../../internal/config/config.go)), so
+`DisallowUnknownFields` ([config.go:211](../../internal/config/config.go)), so
 adding a field to the struct is safe in the direction that matters (old configs
 lack it) and hostile in the other (a config naming `framework` will not load on
 an older binary — worth a line in the changelog). The four shipped apps have no
@@ -174,7 +174,7 @@ dependency graph, and a monorepo where the dependency lives in the root
 `package.json` would silently detect wrong.
 
 It does not survive because of an ordering problem. `applyDefaults` runs inside
-`config.Load` ([config.go:200-203](../../internal/config/config.go)), which
+`config.Load` ([config.go:220-223](../../internal/config/config.go)), which
 muxbuild calls at [main.go:92](../../cmd/muxbuild/main.go) — thirteen lines
 before `fetchRemoteSources` at [main.go:105](../../cmd/muxbuild/main.go). For a
 `git+` source the frontend directory **does not exist yet** at defaulting time.
@@ -376,7 +376,7 @@ the recommendation.
      means first making "unset" distinguishable from "empty" — a `*string` in the
      decode struct, or moving the default behind the framework decision. Until
      then the `App.BasePlaceholder` comment's "Empty disables rewriting entirely"
-     ([config.go:107-110](../../internal/config/config.go)) describes a state no
+     ([config.go:109-112](../../internal/config/config.go)) describes a state no
      config can reach.
    - **Document-relative URLs are portable across prefixes only at a fixed
      depth.** `examples/static-notes/about/index.html` is the counter-example in

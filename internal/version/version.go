@@ -1,19 +1,28 @@
 // Package version is the single source of truth for "what build is this?" —
-// for the gateway itself (the startup splash) and for each app muxbuild
-// compiles (the per-app badge on the dashboard).
+// for the gateway itself (the startup splash, and the version in the footer of
+// every page) and for each app muxbuild compiles (the per-app badge on the
+// dashboard). Both ends of that feed a release-notes modal.
 //
-// TWO DISTINCT THINGS LIVE HERE, do not confuse them:
+// TWO MECHANISMS LIVE HERE, do not confuse them:
 //
-//   - The gateway's OWN version and commit. The version is the string in the
-//     VERSION file beside this source, embedded at compile time — that file is
-//     the one place you bump muxxerr's version. The commit is read from the Go
-//     build's embedded VCS stamp (automatic for `go build`/`go run` inside a git
+//   - COMPILED IN. The gateway's version is the string in the VERSION file
+//     beside this source, embedded at compile time — that file is the only place
+//     muxxerr's version is written down. Its commit is read from the Go build's
+//     embedded VCS stamp (automatic for `go build`/`go run` inside a git
 //     checkout) or injected with -ldflags for builds where .git is absent, such
 //     as the Docker image. See Gateway* below.
 //
-//   - Each APP's version and commit, captured by muxbuild at build time from the
-//     app's own source tree and written to runtime/apps/<name>/build.json. The
-//     gateway reads those files to badge the dashboard. See AppBuild below.
+//   - RECORDED AT BUILD TIME. AppBuild is what muxbuild found in a source tree —
+//     version, commit, build time, repository — serialised as JSON for the
+//     gateway to read back at start-up. Every app gets one at
+//     runtime/apps/<name>/build.json, and muxxerr gets one of its own at
+//     runtime/gateway.json.
+//
+// The gateway therefore has both, and the overlap is resolved one way on
+// purpose: its version always comes from the embedded string, never from
+// gateway.json, which muxbuild writes with that field deliberately empty so the
+// two can never disagree — see writeGatewayInfo in cmd/muxbuild. Only the
+// commit, the build time and the repository URL come out of the file.
 package version
 
 import (
@@ -21,7 +30,9 @@ import (
 	"encoding/json"
 	"os"
 	"runtime/debug"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // gatewayVersion is the muxxerr version, embedded from the VERSION file next to
@@ -97,12 +108,16 @@ func Banner() string {
 		"  * * *   an auth gateway for local-first apps\n"
 }
 
-// ---------------------------------------------------------------- per-app build
+// ------------------------------------------------------------ recorded builds
 
-// AppBuild is one app's build metadata, written by muxbuild to
-// runtime/apps/<name>/build.json and read by the gateway to badge the
-// dashboard. Every field is omitempty: a build with no git and no VERSION file
-// serialises to "{}", the badge is not shown, and the dashboard is unchanged.
+// AppBuild is one recorded build, written by muxbuild and read back by the
+// gateway: runtime/apps/<name>/build.json for an app, which badges the dashboard
+// and heads its release-notes modal, and runtime/gateway.json for muxxerr
+// itself, where Version is left empty because the embedded string is the only
+// source for it.
+//
+// Every field is omitempty: a build with no git and no VERSION file serialises
+// to "{}", the badge is not shown, and the dashboard is unchanged.
 type AppBuild struct {
 	// Version is the contents of a VERSION file in the app's source root, if it
 	// has one. Free-form ("1.4.0", "v1.4.0", "2024-06"); shown verbatim.
@@ -113,8 +128,16 @@ type AppBuild struct {
 	CommitFull string `json:"commit_full,omitempty"`
 	// Dirty is true if the app source had uncommitted changes when built.
 	Dirty bool `json:"dirty,omitempty"`
-	// BuiltAt is an RFC3339 timestamp, for the tooltip. Not shown in the badge.
+	// BuiltAt is an RFC3339 timestamp. Shown as prose in the release-notes
+	// modal and in the badge's hover tooltip.
 	BuiltAt string `json:"built_at,omitempty"`
+	// Repo is the app's origin remote, normalised to an https URL with any
+	// credentials stripped (see muxbuild's repoURL). Empty when the source is
+	// not a git checkout, has no origin, or has one this cannot make a browsable
+	// URL out of — in which case the commit is shown as plain text rather than a
+	// link, which is the same "show it if it is available" rule as everything
+	// else here.
+	Repo string `json:"repo,omitempty"`
 }
 
 // Empty reports whether there is nothing worth showing — no version and no
@@ -157,9 +180,70 @@ func (b AppBuild) Tooltip() string {
 	return strings.Join(parts, " · ")
 }
 
-// ReadAppBuild loads build.json, returning the zero value on any problem —
-// missing file, unreadable, malformed. The caller renders no badge for a zero
-// value, so a stale or absent file simply means "no build info", never an error.
+// CommitURL is a browsable link to the exact commit this build came from, or ""
+// when there is no repository URL, no commit to point at, or a Repo that is not
+// http(s). muxbuild's repoURL only ever emits https, so that last case means a
+// hand-edited file — which is not something to put in an href on a page other
+// users see.
+//
+// `/tree/<hash>` is the GitHub and GitLab form, which is where these apps
+// actually live. It is not universal — Gitea and Forgejo serve a commit at
+// `/src/commit/<hash>` — so a self-hosted forge will get a link that lands on
+// its 404 rather than a wrong page. If that becomes a real deployment, the fix
+// is a per-host URL template, not a guess.
+//
+// The full hash is preferred over the short one because an abbreviated hash
+// does not resolve everywhere; the short one is used only when it is all that
+// was recorded.
+func (b AppBuild) CommitURL() string {
+	repo := strings.TrimSuffix(strings.TrimSpace(b.Repo), "/")
+	commit := strings.TrimSpace(b.CommitFull)
+	if commit == "" {
+		commit = strings.TrimSpace(b.Commit)
+	}
+	if repo == "" || commit == "" {
+		return ""
+	}
+	if !strings.HasPrefix(repo, "https://") && !strings.HasPrefix(repo, "http://") {
+		return ""
+	}
+	return repo + "/tree/" + commit
+}
+
+// BuiltOn renders BuiltAt as prose for the release-notes modal — "July 22nd,
+// 2026" — in the reader's local time, because "when was this built" is a
+// question people ask about their own day. Empty when there is no timestamp or
+// it does not parse, so the line is simply absent rather than wrong.
+func (b AppBuild) BuiltOn() string {
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(b.BuiltAt))
+	if err != nil {
+		return ""
+	}
+	t = t.Local()
+	return t.Format("January") + " " + ordinal(t.Day()) + ", " + t.Format("2006")
+}
+
+// ordinal turns 1 into "1st", 22 into "22nd", 13 into "13th". The teens are the
+// whole reason this is not a three-case switch on the last digit.
+func ordinal(n int) string {
+	suffix := "th"
+	if n%100 < 11 || n%100 > 13 {
+		switch n % 10 {
+		case 1:
+			suffix = "st"
+		case 2:
+			suffix = "nd"
+		case 3:
+			suffix = "rd"
+		}
+	}
+	return strconv.Itoa(n) + suffix
+}
+
+// ReadAppBuild loads one of these files — an app's build.json or the gateway's
+// gateway.json — returning the zero value on any problem: missing, unreadable,
+// malformed. The caller renders no badge for a zero value, so a stale or absent
+// file means "no build info", never an error.
 func ReadAppBuild(path string) AppBuild {
 	blob, err := os.ReadFile(path)
 	if err != nil {
@@ -172,7 +256,10 @@ func ReadAppBuild(path string) AppBuild {
 	return b
 }
 
-// WriteAppBuild writes build.json. muxbuild calls this after a successful build.
+// WriteAppBuild writes one of these files. muxbuild calls it for an app only
+// once that app's build has succeeded, so a build.json always describes
+// artifacts that exist — and for the gateway on every run, since gateway.json
+// describes muxxerr rather than anything that was just built.
 func WriteAppBuild(path string, b AppBuild) error {
 	blob, err := json.MarshalIndent(b, "", "  ")
 	if err != nil {

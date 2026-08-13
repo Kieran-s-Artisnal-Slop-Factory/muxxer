@@ -91,6 +91,7 @@ Wire it into `src/lib/generator/index.ts` — the `EMITTERS` array, not
 ```diff
  import { emitDockerfile } from './project/emitDockerfile';
  import { emitReadme } from './project/emitReadme';
+ import { emitVersion } from './project/emitVersion';
 +import { emitMuxEntry } from './project/emitMuxEntry';
 @@
    emitSettingsPage,

@@ -2,7 +2,6 @@
 package web
 
 import (
-	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -17,13 +16,16 @@ type installedApp struct {
 	Title       string
 	Description string
 	URL         string
-	Running     bool
+	// Running drives the status pill. A static app is always running: it is
+	// served off disk by the gateway itself, so there is no child process that
+	// could have idled out, and "Sleeping" would be a state it never leaves.
+	Running bool
 	// IconURL points at the app's own icon inside its build. It is served
 	// without a session (see gateway/public.go), so it also renders on the
 	// login page if that is ever wanted.
 	IconURL string
 	Added   string // date the user provisioned it
-	Size    string // on-disk database size, humanised
+	Size    string // on-disk database size, humanised; "no database" for a static app
 	LogsURL string
 	// ExploreURL opens this app's database in the snapshot viewer. Only set
 	// for apps that have a database to explore.
@@ -35,9 +37,10 @@ type installedApp struct {
 	// from the build.json muxbuild wrote. Empty Build means no badge is shown.
 	Build      string
 	BuildTitle string
-	// Changelog is the app's CHANGELOG.md rendered to HTML (safe, escaped at
-	// build time). Empty means the app has no changelog and no button is shown.
-	Changelog template.HTML
+	// Notes is the app's release-notes modal — its rendered CHANGELOG plus the
+	// build it describes. nil means the app ships no changelog and no button is
+	// shown.
+	Notes *releaseNotes
 }
 
 type availableApp struct {
@@ -46,7 +49,7 @@ type availableApp struct {
 	Description string
 	Build       string
 	BuildTitle  string
-	Changelog   template.HTML
+	Notes       *releaseNotes
 }
 
 type chooserView struct {
@@ -121,7 +124,7 @@ func (s *Server) HandleRoot(w http.ResponseWriter, r *http.Request) {
 		if b := s.appBuild(app.Name); !b.Empty() {
 			card.Build, card.BuildTitle = b.Badge(), b.Tooltip()
 		}
-		card.Changelog = s.appChangelog(app.Name)
+		card.Notes = s.appNotes(app.Name, app.Title)
 		v.Installed = append(v.Installed, card)
 	}
 	for i := range s.cfg.Apps {
@@ -131,7 +134,7 @@ func (s *Server) HandleRoot(w http.ResponseWriter, r *http.Request) {
 			if b := s.appBuild(a.Name); !b.Empty() {
 				item.Build, item.BuildTitle = b.Badge(), b.Tooltip()
 			}
-			item.Changelog = s.appChangelog(a.Name)
+			item.Notes = s.appNotes(a.Name, a.Title)
 			v.Available = append(v.Available, item)
 		}
 	}
@@ -192,6 +195,10 @@ func (s *Server) HandleRemoveApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.sup.Stop(u.Username, name)
+	// The database survives a removal on purpose; the log tail must not. It
+	// describes a process that no longer exists, and adding the app again would
+	// otherwise open the log page on lines from before the removal.
+	s.sup.ForgetLogs(u.Username, name)
 	s.audit(r, u.Username, "instance.remove", u.Username+"/"+name, "data kept on disk")
 	s.setFlash(w, "Removed. Your data is still on the server — add the app again to get it back.")
 	http.Redirect(w, r, "/", http.StatusSeeOther)

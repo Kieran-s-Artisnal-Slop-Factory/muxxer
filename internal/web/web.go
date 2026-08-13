@@ -92,6 +92,14 @@ type Server struct {
 	// changelogs maps an app name to its CHANGELOG.md rendered to HTML by
 	// muxbuild, shown in a modal from the dashboard. Absent → no button.
 	changelogs map[string]template.HTML
+	// gatewayBuild and gatewayChangelog are the same two things for muxxerr
+	// itself, behind the version in the footer. The changelog is the one that
+	// decides: without it there is nothing to open and the footer shows the
+	// version as plain text, which is what a checkout that has not been built
+	// through muxbuild looks like. A missing build costs only the build line —
+	// see gatewayNotes, which can still recover the commit from the binary.
+	gatewayBuild     version.AppBuild
+	gatewayChangelog template.HTML
 	// assetVer fingerprints the embedded static files; see staticVersion.
 	assetVer string
 	// trusted is site.trusted_proxies, parsed once. See clientip.go.
@@ -146,7 +154,9 @@ func New(cfg *config.Config, st *store.Store, pepper auth.Pepper, sup *superviso
 // loadBuilds reads the per-app build metadata muxbuild wrote: the version/commit
 // from build.json, and the rendered CHANGELOG from changelog.html. Missing or
 // malformed files just mean "no badge" / "no release notes" — the loop never
-// fails and never logs, because "not built yet" is normal.
+// fails and never says anything about an absent file, because "not built yet"
+// is normal. The one thing it does report is a changelog that looks unsafe,
+// which readChangelog warns about rather than swallowing.
 func (s *Server) loadBuilds() {
 	s.builds = make(map[string]version.AppBuild, len(s.cfg.Apps))
 	s.changelogs = make(map[string]template.HTML, len(s.cfg.Apps))
@@ -159,6 +169,9 @@ func (s *Server) loadBuilds() {
 			s.changelogs[a.Name] = h
 		}
 	}
+	// And muxxerr's own, from the root of the runtime directory.
+	s.gatewayBuild = version.ReadAppBuild(s.cfg.GatewayBuildPath())
+	s.gatewayChangelog = readChangelog(s.cfg.GatewayChangelogPath())
 }
 
 // readChangelog loads a rendered changelog fragment. It is produced by muxbuild's
@@ -181,8 +194,77 @@ func readChangelog(path string) template.HTML {
 // appBuild returns the recorded build metadata for an app, or the zero value.
 func (s *Server) appBuild(name string) version.AppBuild { return s.builds[name] }
 
-// appChangelog returns the app's rendered release notes, or "" if it has none.
-func (s *Server) appChangelog(name string) template.HTML { return s.changelogs[name] }
+// releaseNotes is one rendered CHANGELOG plus the build it belongs to, as the
+// shared modal template needs it. One type for the apps and for muxxerr itself,
+// because "which build am I looking at, and what changed in it" is the same
+// question either way and was previously answered in two different places.
+type releaseNotes struct {
+	// ID is the DOM id suffix: notes-<ID>. An app's is its config name, unique
+	// across apps by construction; the gateway's is "mux", which is not a
+	// reserved app name — an app called "mux" would share the id, and the
+	// footer would open that card's notes instead of the gateway's.
+	ID string
+	// Title heads the dialog: "<Title> — release notes".
+	Title string
+	// Built is prose ("July 22nd, 2026"), empty when the build time is unknown.
+	Built string
+	// Commit is the short hash. CommitURL points at it in the repository, and is
+	// empty when there is no usable repository URL — the hash is then shown as
+	// plain text rather than a link that goes nowhere.
+	Commit    string
+	CommitURL string
+	// Dirty marks a build made from a tree with uncommitted changes, where the
+	// commit link is therefore not the whole truth.
+	Dirty bool
+	HTML  template.HTML
+}
+
+// appNotes assembles an app's release-notes modal, or nil if it has no rendered
+// changelog. Everything except the changelog itself is optional: an app built
+// without git still gets a modal, just without the build line.
+func (s *Server) appNotes(name, title string) *releaseNotes {
+	html := s.changelogs[name]
+	if html == "" {
+		return nil
+	}
+	return notesFrom(name, title, s.builds[name], html)
+}
+
+// gatewayNotes is the same thing for muxxerr itself, opened from the version in
+// the footer. The version shown there is the embedded one; only the commit and
+// the build date come from what muxbuild recorded.
+//
+// The commit has a second source, and it matters in exactly one deployment: the
+// Docker image has no .git for muxbuild to read, so gateway.json carries no
+// commit — but the image's `mux` binary was linked with one (-X gatewayCommit,
+// from the MUX_COMMIT build arg). Preferring the recorded commit and falling
+// back to the linked one means the modal shows a hash in both cases. Without a
+// repository URL it stays plain text rather than a link, which is the same rule
+// every other build field follows.
+func (s *Server) gatewayNotes() *releaseNotes {
+	if s.gatewayChangelog == "" {
+		return nil
+	}
+	b := s.gatewayBuild
+	if strings.TrimSpace(b.Commit) == "" {
+		if short, dirty := version.GatewayCommit(); short != "" {
+			b.Commit, b.Dirty = short, dirty
+		}
+	}
+	return notesFrom("mux", s.siteName+" v"+version.GatewayVersion(), b, s.gatewayChangelog)
+}
+
+func notesFrom(id, title string, b version.AppBuild, html template.HTML) *releaseNotes {
+	return &releaseNotes{
+		ID:        id,
+		Title:     title,
+		Built:     b.BuiltOn(),
+		Commit:    b.Commit,
+		CommitURL: b.CommitURL(),
+		Dirty:     b.Dirty,
+		HTML:      html,
+	}
+}
 
 // SetExporter wires the database-export capability after construction. The
 // gateway needs the web server (as its Authenticator) and the web server needs
@@ -216,6 +298,12 @@ type PageData struct {
 	// grid, a table browser) that no other page wants; keeping it in its own
 	// file means the login page does not pay for it.
 	ExtraCSS []string
+	// Version is muxxerr's own version, shown in the footer of every page. It is
+	// the embedded VERSION string, so it is always available — unlike Notes.
+	Version string
+	// Notes is muxxerr's release-notes modal, or nil when there is no rendered
+	// CHANGELOG to show. The footer then prints the version as plain text.
+	Notes *releaseNotes
 }
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request, title string) PageData {
@@ -227,6 +315,8 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request, title string) Page
 		CSRFField:  s.csrfField(w, r),
 		StaticURL:  staticPrefix + "/" + s.assetVer,
 		SQLConsole: s.cfg.Site.SQLConsole,
+		Version:    version.GatewayVersion(),
+		Notes:      s.gatewayNotes(),
 	}
 }
 

@@ -1,13 +1,16 @@
 // mux is muxxerr: one process that authenticates people and fronts a
 // private instance of each configured app for each of them.
 //
-// Run `muxbuild` first — it compiles each app's backend and builds each
-// frontend with the sentinel base the gateway rewrites. Then:
+// Run `muxbuild` first — it builds each frontend with the sentinel base the
+// gateway rewrites, compiles a backend for each app of kind sync, and records
+// the build metadata and release notes the dashboard and the page footer read
+// back out of runtime/ at start-up. Then:
 //
 //	mux
 //
 // Both commands find apps.json themselves: the working directory first, then
-// beside the binary. -config only exists for when it lives somewhere else.
+// beside the binary, then the directory above it. -config only exists for when
+// it lives somewhere else.
 //
 // The first account to sign up becomes the administrator. There is no default
 // password to forget to change, and no bootstrap credential printed to a log
@@ -216,8 +219,11 @@ func startBackgroundWork(ctx context.Context, cfg *config.Config, st *store.Stor
 	}()
 }
 
-// checkArtifacts fails fast when muxbuild has not been run, rather than
-// letting the first person to open an app discover it as a 502.
+// checkArtifacts fails fast when muxbuild has not been run, rather than letting
+// the first person to open an app discover it: an app with no dist 404s on
+// every asset it asks for, and a sync app with no binary gets a 503 from the
+// spawn that could not find it. Only sync apps are checked for a binary — a
+// static app is its dist and nothing else.
 func checkArtifacts(cfg *config.Config) error {
 	var missing []string
 	for i := range cfg.Apps {

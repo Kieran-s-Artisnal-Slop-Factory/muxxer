@@ -48,3 +48,6 @@ README.md
 docker-compose*.yml
 .env
 .env.*
+
+# For analysis
+.tokeignore

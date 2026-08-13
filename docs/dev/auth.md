@@ -81,8 +81,10 @@ nobody's real password is a megabyte.
 ## The pepper
 
 [`internal/auth/secret.go`](../../internal/auth/secret.go). The pepper is a
-32-byte server-wide secret that is mixed into every hash and **stored outside
-the database**.
+server-wide secret mixed into every hash and **stored outside the database**. A
+generated one is 32 bytes (`secret.go:29`); one supplied by hand through
+`MUX_PEPPER` is accepted at 16 or more, which is the floor rather than the
+recommendation.
 
 ```go
 func peppered(pepper Pepper, secret string) []byte {
@@ -128,7 +130,7 @@ in the system.
 
 There is no mail server, so there is no reset link. Instead
 [`internal/auth/passphrase.go`](../../internal/auth/passphrase.go) hands the user
-a passphrase once, at sign-up:
+a passphrase at sign-up:
 
 ```
 meadow-cobalt-jigsaw-hornet-fresco-lantern
@@ -137,6 +139,31 @@ meadow-cobalt-jigsaw-hornet-fresco-lantern
 Presenting it later proves account ownership well enough to set a new password.
 It is hashed exactly like the password — same Argon2id, same pepper — so an
 admin reading the database cannot recover it either.
+
+A passphrase is displayed exactly once per issue, by rendering the page
+directly. It is never put in a redirect or a flash cookie, which keeps it out of
+the URL, out of browser history and out of any access log
+(`internal/web/auth_handlers.go:270-277`). There are four moments it is issued:
+
+| Moment | Where | What happens |
+|---|---|---|
+| Sign-up | `auth_handlers.go:225-277` | generated with the account and shown once |
+| Self-serve reset | `auth_handlers.go:389-424` | a **new** passphrase replaces the one just typed — it has now been through a form, an autofill store and possibly a screenshot |
+| Account page | `handlers.go:327-371` | rotate on demand; the current password is required first, because this hands out a credential that can reset the account |
+| Admin reset | `admin.go:244-287` | the admin is shown a new passphrase, and the password is set to a random value nobody holds, so the reset cannot leave the admin with working credentials |
+
+### The two-stage reset
+
+`HandleReset` is one handler with two stages. Stage `verify` takes username plus
+passphrase; on success it issues a token that authorises stage `choose`, where
+the new password is set. That token is deliberately **not** the session cookie:
+it is single-use, expires in fifteen minutes, is bound to the username it was
+issued for, and lives in memory only
+([`internal/web/resettoken.go`](../../internal/web/resettoken.go)). A restart
+invalidates every in-flight reset, which is the correct failure — the
+alternative is a table of live credentials surviving a restart. `consume` also
+deletes the token on a *failed* match (`resettoken.go:64`), so a token cannot be
+ground against a second username.
 
 ### Entropy
 
@@ -152,7 +179,10 @@ itself), so one word is exactly 8 bits with no modulo bias. Six words:
 standards — far beyond anything a person picks, and this secret never faces an
 offline attack: the reset path is throttled and lockout-backed, so an attacker
 gets a handful of online guesses before exponential backoff makes the effort
-pointless. Against online guessing, 48 bits is overwhelming.
+pointless. Against online guessing, 48 bits is overwhelming. That argument rests
+entirely on the lockout actually applying — see
+[the failure mode](#the-failure-mode) under Throttling, which is where it does
+not.
 
 Generation uses `crypto/rand.Int` over the exact list length rather than
 `randomByte % 256`. The modulo would be unbiased at exactly 256 entries, but it
@@ -219,24 +249,87 @@ This is why one lookup answers four questions — known token, not expired, not
 superseded, not disabled — and why there is no code path that checks three of
 them and forgets the fourth.
 
-`PurgeExpiredSessions` runs periodically as housekeeping only; correctness never
-depends on it having run.
+`PurgeExpiredSessions` runs hourly from the housekeeping goroutine in
+`cmd/mux/main.go:198-216` (alongside `PurgeStaleThrottles`, which drops counters
+untouched for 24 hours). It is housekeeping only; correctness never depends on
+it having run, because `SessionUser` filters on `expires_at` anyway.
+
+### Lifetime and cookie flags
 
 Default TTL is `session_ttl` in [apps.json](../../apps.json), shipped at `720h`
 (30 days). Long, because this is a personal-scale tool where re-authenticating
 weekly is friction with no matching benefit, and because a password change ends
-every session anyway.
+every session anyway. Absent from the config it falls back to the same 30 days
+(`internal/config/config.go:236-238`), so there is no version of this that
+accidentally ships a zero-length session.
+
+The cookie is set in one place, `startSession`
+(`internal/web/web.go:373-402`):
+
+| Attribute | Value | Why |
+|---|---|---|
+| Name | `mux_session` | — |
+| `Path` | `/` | it has to reach `/kieran/readerr/` as well as `/login`; anything narrower logs you out inside the apps |
+| `HttpOnly` | always true | the apps are third-party-ish code on the **same origin** as this session, so keeping it out of `document.cookie` matters more here than usual |
+| `Secure` | `site.secure_cookies` | see below |
+| `SameSite` | `Lax` | not `Strict`, so following a link into an app still arrives authenticated; `Strict` would show a logged-out page on every inbound link and train people to re-authenticate reflexively, which is a worse habit than the residual CSRF risk the form token already covers |
+| `Expires` / `MaxAge` | the TTL | the row is authoritative regardless; the cookie attributes only stop the browser sending something already dead |
+
+`mux_csrf` and `mux_flash` carry the same `HttpOnly`, `Secure` and `SameSite`
+values (`web.go:434-438`, `web.go:470-476`), so there is no cookie on this
+origin that a script in an app can read.
 
 `secure_cookies: false` is the default and is wrong the moment you put this
 behind TLS. Set it to `true` then. It ships false so that plain-HTTP LAN use
-works out of the box rather than failing in a way that looks like a bug.
+works out of the box rather than failing in a way that looks like a bug — a
+`Secure` cookie over plain HTTP is silently dropped by the browser, and the
+symptom is a login that accepts the password and returns to the login form.
+
+## CSRF
+
+A double-submit token, in [`internal/web/web.go`](../../internal/web/web.go)
+`:419-464`. A random value (the same 256-bit generator the session tokens use)
+goes in the `mux_csrf` cookie and must be echoed back in a hidden `csrf_token`
+field; `checkCSRF` compares the two with `subtle.ConstantTimeCompare`
+(`internal/web/util.go:16-20`) and answers 403 with a "reload the page and try
+again" message if they differ.
+
+It is the **second** layer, not the first: `SameSite=Lax` already stops a
+cross-site POST carrying the session cookie at all. The token is here for the
+browser that does not enforce `SameSite`, and because it costs one hidden input.
+
+Two details that are easy to get wrong and are not:
+
+- `csrfToken` re-adds the cookie to the *request* after setting it on the
+  response (`web.go:439-441`). Without that, the first page a visitor sees would
+  render a form whose token the browser has not echoed back yet, and the first
+  POST of every session would fail.
+- Templates never build the input by hand — `PageData.CSRFField` does it once
+  (`web.go:445-449`), so a new form cannot be added without one. Every POST
+  handler in the gateway calls `checkCSRF` before doing anything: account,
+  admin, login, signup, reset, install/remove, logout and both SQL-console
+  posts.
+
+The token is not bound to the session, and the cookie's `MaxAge` is 12 hours
+(`web.go:437`) rather than the session's 30 days. A form left open longer than
+that fails closed with the reload message rather than silently submitting.
 
 ## Throttling
 
 [`internal/store/store.go`](../../internal/store/store.go), `throttle` table.
-Keys are `"<kind>:<username>"` and `"<kind>:ip:<addr>"` — **both**, so an
-attacker cannot lock a victim out by hammering their username from anywhere, and
-cannot dodge a lockout by rotating usernames from one address.
+Keys are `"<kind>:<username>"` and `"<kind>:ip:<addr>"` — **both**, and both are
+checked before any password is verified (`internal/web/auth_handlers.go:94-100`,
+`:428-436`). The address key stops one machine spraying many usernames; the
+username key stops a botnet grinding one account from a thousand addresses,
+where a per-address counter would never trip.
+
+The username key has a cost, and it is worth naming rather than implying it
+away: **anyone who knows a username can hold that account locked**. Failing
+enough times to pass `freeAttempts`, then once more at each expiry, keeps the
+victim at "Too many attempts" — the counter is only reset by a *successful*
+login (`ClearThrottle`) or by the 24-hour purge, neither of which the victim can
+reach while locked. It is a bounded nuisance rather than a compromise, and it is
+the price of having an account-level counter at all.
 
 ```go
 if fails > freeAttempts {
@@ -248,19 +341,45 @@ if fails > freeAttempts {
 }
 ```
 
-The first few attempts are free — real people mistype passwords, and a system
+The first three attempts are free — real people mistype passwords, and a system
 that punishes the first mistake is a system people learn to resent. After that
 the delay doubles per failure, capped at `max`. The `min(…, 16)` guards the
 shift itself: without it a determined attacker could overflow `base << n` into a
 negative duration, which is why `d <= 0` is also treated as "use the cap".
 
 `ClearThrottle` on success, so a successful login wipes the slate.
-`PurgeStaleThrottles` drops counters that have stopped mattering, so the table
-does not grow without bound.
+`PurgeStaleThrottles` drops counters untouched for 24 hours that are not
+currently locked out (`store.go:496-503`, called hourly from
+`cmd/mux/main.go:211`), so the table does not grow without bound.
 
 The parameters (`freeAttempts`, `base`, `max`) are the caller's, not the
-store's — login and password reset want different aggressiveness, and hardcoding
-one policy in the persistence layer would prevent that.
+store's, so no policy is baked into the persistence layer. In practice there is
+currently one policy: both the login and the reset path go through
+`recordAuthFailure` (`internal/web/auth_handlers.go:152-158`) with the same
+three constants from `internal/web/web.go:58-62`.
+
+| Constant | Value | Effect |
+|---|---|---|
+| `throttleFree` | `3` | the first three failures cost nothing |
+| `throttleBase` | `1s` | the fourth failure locks the key for one second |
+| `throttleMax` | `5m` | the doubling stops here |
+
+### The failure mode
+
+**The throttle fails open.** Both call sites read
+`if locked, until, err := s.store.CheckThrottle(…); err == nil && locked`
+(`auth_handlers.go:96` and `:431`), so a store error is indistinguishable from
+"not locked out" and the request proceeds to verification. `RecordFailure`
+errors are likewise logged and swallowed (`auth_handlers.go:152-158`), so the
+counter silently stops incrementing.
+
+That matters because the error is not purely hypothetical: the gateway database
+runs on a single connection (`SetMaxOpenConns(1)`,
+`internal/store/store.go:41-57`), so every query on it is serialised and
+contention is something a busy — or deliberate — client can arrange. The window
+it opens is unlimited online guessing against both keys at once. Tracked as
+[docs/improvements/security.md §M6](../improvements/security.md#m6); the fix is
+to reject with "try again shortly" rather than fall through to verification.
 
 ## Timing
 
@@ -273,7 +392,17 @@ enumerates valid accounts for free before guessing anything.
 `Verify` uses `subtle.ConstantTimeCompare`, and returns `ErrMismatch` for a
 wrong secret and `ErrHashInvalid` for a corrupt record. **Callers must report
 both to the user identically.** A distinguishable "your stored hash is corrupt"
-message leaks account existence just as effectively.
+message leaks account existence just as effectively. The login handler does
+this: both paths render "That username and password do not match", and the
+corrupt case is separated only in the server log
+(`internal/web/auth_handlers.go:116-124`).
+
+There is one deliberate exception. A **disabled** account is told so
+(`auth_handlers.go:111-115`), which does confirm the username exists — the trade
+is that "contact the administrator" is the only useful thing to say to someone
+whose account was switched off, and a generic rejection would have them resetting
+a password that was never the problem. That branch still burns a `FakeVerify`
+first, so it costs the same time as a real check.
 
 ## Admin
 

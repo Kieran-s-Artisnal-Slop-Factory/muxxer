@@ -265,7 +265,7 @@ the gateway leaves everyone on the previous stylesheet until their cache expires
 
 ```bash
 go test ./...      # packages: auth, store, supervisor, web
-bash test/api.sh   # 82 HTTP assertions against a running gateway
+bash test/api.sh   # 90 HTTP assertions against a running gateway
 python test/forms.py  # 26 assertions that submit the real rendered forms
 ```
 

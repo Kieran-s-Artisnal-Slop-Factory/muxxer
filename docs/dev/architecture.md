@@ -40,8 +40,12 @@ flowchart TB
         Guard["guard.go<br/>SSRF policy on /title"]
         Rewrite["rewrite.go<br/>/__MUX__ → /alice/readerr"]
         Super["supervisor<br/>start / health / idle-stop"]
-        Session --> Router --> Guard --> Super
+        Static["serveStatic<br/>no child process"]
+        Session --> Router --> Guard
+        Guard -->|kind: sync| Super
+        Guard -->|kind: static| Static
         Super --> Rewrite
+        Static --> Rewrite
     end
     subgraph Children["child processes (bind 0.0.0.0:ephemeral, gateway dials 127.0.0.1)"]
         direction TB
@@ -93,13 +97,24 @@ startup: `DB_PATH`, `PORT`, `STATIC_DIR`, plus `SEED`,
 `Config` struct threaded through handlers. In-process multi-tenancy would mean
 making every one of those per-request, in three codebases, forever.
 
-**Per-child environment is a real correctness win, not just a convenience.**
-workoutt builds reminder instants in the *host* timezone. One process serving
-users in Halifax and Vancouver would fire everyone's reminders in whichever zone
-the server happens to be in. A child process per tenant gets its own `TZ`, and
-the problem disappears without anybody writing timezone-handling code. The same
-mechanism handles per-user `NOTIFY_INTERVAL_SECONDS`, or a future per-user
-anything.
+**Per-child environment is what keeps a whole class of fix outside the apps.**
+workoutt builds reminder instants in the *host* timezone. In one shared process
+serving users in Halifax and Vancouver that is unfixable without writing
+timezone handling into the app; with a process per tenant it is one environment
+variable, and the app never learns why.
+
+Be precise about what that buys *today*, because the mechanism is in place and
+the per-user knob is not. `childVars`
+([internal/supervisor/supervisor.go:912-934](../../internal/supervisor/supervisor.go))
+sets `DB_PATH`, `PORT` and `STATIC_DIR`, merges the app's configured `env`
+underneath them, and re-exports any `VAPID_*` from the host; everything else —
+`TZ` included — is inherited wholesale, because the child is handed the
+gateway's own environment as its base (`host := os.Environ()` at
+`supervisor.go:453`, merged at `:458`). And `env` in apps.json is per *app*: the
+`instances` table has no env column, so two users of workoutt get the same `TZ`
+and the same `NOTIFY_INTERVAL_SECONDS`. Reaching per-user is a config field and
+a lookup in `childVars`, not a rewrite of three codebases — that is the property
+this design bought. Nothing has claimed it yet.
 
 **The cost turned out to be small.** Measured cold start is ~111 ms against a
 fresh database and ~55 ms warm; steady-state RSS is about 12 MB. That is cheap
@@ -137,7 +152,8 @@ GET /alice/readerr/              →   stream dist/index.html,
 GET /bob/readerr/                →   same bytes, replacing with /bob/readerr
 ```
 
-`internal/gateway/rewrite.go` does the substitution on HTML and JS responses;
+`internal/gateway/rewrite.go` does the substitution on every text-shaped
+response — the full set is enumerated below;
 `BasePlaceholder` in [apps.json](../../apps.json) declares the sentinel per app
 (defaulting to `config.DefaultPlaceholder`, `/__MUX__`), and an empty value
 disables rewriting entirely for apps whose assets are purely relative.
@@ -169,13 +185,24 @@ built output has no false positives. This is why the placeholder is
 configurable but should never be set to something ordinary.
 
 One consequence worth internalising: **rewriting is a response-body
-transformation on a proxied stream**, so it applies only to content types that
-can contain the sentinel. `rewritableType()` in
+transformation**, so it applies only to content types that can contain the
+sentinel. `rewritableType()` in
 [internal/gateway/rewrite.go](../../internal/gateway/rewrite.go) covers HTML,
 CSS, plain text, JavaScript, JSON, the web manifest, SVG and XML — so a base
-baked into a CSS `url()` *is* handled. API responses are explicitly exempt (see
-`APIPrefixes` below). A base embedded in a genuinely opaque type — a binary
-asset, a font — is what would need the set extended.
+baked into a CSS `url()` *is* handled. A base embedded in a genuinely opaque
+type — a binary asset, a font — is what would need the set extended.
+
+It happens in two places, not one, and both funnel through the same
+`rewriteBody`: `modifyResponse` transforms a proxied stream from a child, and
+`rewriteRecorder` buffers what an `http.FileServer` produced. The recorder is
+the path a `kind: "static"` app takes for every request, and the path *every*
+app takes for its public assets (`public.go` — the manifest and icons, served
+before the auth check so a PWA stays installable). The distinction matters
+because only the proxy path exempts API responses: `modifyResponse` returns
+early for them, the recorder has no such branch. Today that is harmless, since
+`api_prefixes` defaults to `nil` for static apps — see
+[the-kinds-system.md](the-kinds-system.md), which is where that gap is written
+down.
 
 ## Request lifecycle
 
@@ -186,12 +213,19 @@ with a valid session cookie for `alice`:
 1. **Session.** The cookie token is SHA-256'd and looked up
    (`store.SessionUser`), which joins on `credential_gen` and `is_disabled` in
    one query — so a password reset or a disabled account invalidates the session
-   without a sweep. No session, and the request is a redirect to `/login`.
-   Details in [auth.md](auth.md).
-2. **Route.** The first segment is a username, the second an app name. Both are
-   checked against `config.Reserved` at *config load* and *signup* time rather
-   than per request, so this is a map lookup. `alice` requesting `/bob/readerr/`
-   is rejected by an ownership check *before* any instance lookup — a 403 (`This
+   without a sweep. With no session, `challenge` in `gateway.go` answers in the
+   shape the caller can act on: a navigation is redirected to `/login`, a
+   script-initiated request gets a 401 and a JSON body. That split is not
+   tidiness — `fetch` follows a 302 silently, so a redirect in answer to
+   `/sync/push` reaches the app as an HTML login page it tries to parse as sync
+   data. Details in [auth.md](auth.md).
+2. **Route.** The first segment is a username, the second an app name. Neither
+   can be a word the gateway owns: `config.Reserved` rejects them at config load
+   (`Validate`) and at signup, and the router checks the first segment again per
+   request (`routes.go:179`), because a reserved segment must never be *read* as
+   a username even though no account can hold one. All three are map lookups.
+   `alice` requesting `/bob/readerr/` is rejected by an ownership check *before*
+   any instance lookup — a 403 (`This
    app belongs to another user.`), unless `allow_admin_impersonation` is on and
    the caller is an admin (`gateway.go`). Owning an app you have not added from
    the chooser yet (`store.HasInstance` is false) redirects you to the chooser;
@@ -207,9 +241,10 @@ with a valid session cookie for `alice`:
 4. **Instance.** The supervisor looks up the running child for
    (`alice`, `readerr`). If there is none it creates
    `data/instances/alice/readerr/` (0700), picks a free ephemeral port, and
-   spawns `runtime/apps/readerr/readerr` with `DB_PATH`, `PORT`, `STATIC_DIR`,
-   `TZ` and the app's configured `Env` — the first three always win over `Env`,
-   so a config typo cannot point two users at one database. It then polls
+   spawns `runtime/apps/readerr/readerr` with the gateway's own environment
+   inherited, plus the app's configured `Env`, plus `DB_PATH`, `PORT` and
+   `STATIC_DIR` — those three always win over `Env`, so a config typo cannot
+   point two users at one database. It then polls
    `HealthPath` (`/healthz`) until the child answers. ~111 ms cold.
 5. **Proxy.** The `/alice/readerr` prefix is stripped and `/sync/pull?since=412`
    is forwarded to `127.0.0.1:<port>` — the app's routes are root-anchored, so
@@ -220,8 +255,11 @@ with a valid session cookie for `alice`:
    no-store and **exempted from rewriting** — an API response must never have
    its body rewritten, both because it cannot contain the sentinel and because
    scanning a large gzipped pull for a string is pure cost. A request for
-   `/alice/readerr/` instead would hit the `dist/` static handler with the
-   sentinel substitution applied.
+   `/alice/readerr/` instead is proxied to the child's own file server over
+   `STATIC_DIR`, and comes back through `modifyResponse` with the substitution
+   applied. For a `kind: "static"` app there is no step 4 or 5 at all: the
+   gateway serves `dist/` itself and the substitution happens in
+   `rewriteRecorder`.
 7. **Idle.** With no request for `IdleTimeout` (30m for readerr), the supervisor
    stops the child: `SIGTERM`, wait, then kill. The database is closed cleanly;
    WAL mode recovers even if it is not. workoutt sets `always_on: true` and
@@ -259,28 +297,40 @@ than guess wrong.
 ```
 muxxerr/
 ├── apps.json              the only configuration; both commands read it
+├── CHANGELOG.md           muxxerr's own release notes. muxbuild renders it to
+│                          runtime/changelog.html for the footer's modal
 ├── cmd/
 │   ├── mux/               the gateway
 │   └── muxbuild/          build orchestrator (go build + astro build --base)
 ├── internal/
-│   ├── config/            apps.json schema, path resolution, reserved names
+│   ├── config/            apps.json schema, path resolution, reserved names,
+│   │                      and git+ source resolution (source.go)
 │   ├── store/             gateway database: users, sessions, instances, audit,
 │   │                      settings, throttle (+ schema.sql)
 │   ├── auth/              Argon2id + pepper, passphrases, session tokens
-│   ├── gateway/           router, proxy, rewrite.go, shim.go, guard.go, export.go
+│   ├── gateway/           router, proxy, rewrite.go, public.go, shim.go,
+│   │                      guard.go, export.go
 │   ├── supervisor/        child process lifecycle, health, idle stop
-│   ├── web/               HTTP handlers: login/signup/reset, admin, the SQL
-│   │                      console + SQLite viewer, logs, templates + static
-│   │                      assets. Provides the Authenticator the gateway uses.
-│   └── version/           gateway version (VERSION) + splash, and the per-app
-│                          build.json badge metadata. See docs/dev/versioning.md
+│   ├── web/               HTTP handlers: dashboard, login/signup/reset, admin,
+│   │                      the SQL console + SQLite viewer, logs, templates +
+│   │                      static assets. Provides the Authenticator the
+│   │                      gateway uses.
+│   └── version/           gateway version (internal/version/VERSION — the only
+│                          one) + splash, and the AppBuild metadata behind both
+│                          the badges and the release-notes modals. See
+│                          docs/dev/versioning.md
 ├── runtime/               build output (gitignored)
-│   └── apps/<name>/{dist,<name>}
+│   ├── apps/<name>/       dist/, the compiled binary, build.json (badge) and
+│   │                      changelog.html (that app's release-notes modal)
+│   ├── gateway.json       muxxerr's own commit, build time and repo URL
+│   ├── changelog.html     the root CHANGELOG.md rendered; the footer's modal
+│   └── sources/<name>/    checkout of a git+ source, if any. See app-sources.md
 ├── data/                  gitignored
 │   ├── mux.db             identity
 │   ├── pepper.key         0600, back up separately — losing it is terminal
 │   └── instances/<user>/<app>/<app>.db
-├── docs/                  (+ docs/improvements/ — known security/perf gaps)
+├── docs/                  (+ docs/improvements/ — known security and
+│                          performance gaps, and costed proposals)
 └── patches/               upstream changes; 01-03 applied to the vendored apps,
                            04 (§4.4) and 05 still optional/pending
 ```
@@ -311,15 +361,28 @@ a path.
   low-traffic, and one connection removes `SQLITE_BUSY` as a category. The same
   argument applies to the child databases; see
   [patches/05-hardening.md](../../patches/05-hardening.md).
+- **Build metadata is best-effort in every direction.** The version, commit,
+  build time and repository URL behind the dashboard badges, the release-notes
+  modals and the footer are captured by `muxbuild` and read back by the gateway;
+  at no point does a missing or malformed one produce an error. `captureAppBuild`
+  swallows every git failure, `writeBuildInfo` and `writeGatewayInfo` log to the
+  build output and carry on, and `version.ReadAppBuild` returns its zero value —
+  so a checkout with no `.git`, or one that has never been through `muxbuild`,
+  renders the same pages with one fewer element on them. The single exception is
+  a refusal rather than a failure: `readChangelog` drops a rendered changelog
+  containing `<script`, because that file is semi-trusted app content being
+  injected into the gateway's own page.
 
 ## Where to look when…
 
 | You want to… | Start at |
 |---|---|
 | add or reconfigure an app | [adding-an-app.md](adding-an-app.md), `apps.json`, `internal/config` |
+| work out what a `kind` switches on | [the-kinds-system.md](the-kinds-system.md), `config.Kind` |
 | change how URLs are rewritten | `internal/gateway/rewrite.go`, `BasePlaceholder` |
 | understand why a request 404s | `internal/gateway/shim.go` (`Referer`), then `api_prefixes` |
 | change process lifecycle or env | `internal/supervisor`, `App.Env`/`IdleTimeout`/`AlwaysOn` |
 | touch anything credential-shaped | [auth.md](auth.md), `internal/auth`, `internal/store` |
 | block a new SSRF-shaped endpoint | `GuardedRoutes` in `apps.json`, `internal/gateway/guard.go` |
+| change a version badge, a release-notes modal or the footer | [versioning.md](versioning.md), `internal/version`, `cmd/muxbuild/buildinfo.go`, the `release-notes` template in `templates/layout.html` |
 | operate the thing | [../admin/operations.md](../admin/operations.md) |

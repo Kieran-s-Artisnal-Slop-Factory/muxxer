@@ -60,8 +60,10 @@ ten seconds now.
 After signing in you land on the app chooser. Nothing is set up yet — apps are
 opt-in.
 
-Click **Add** on the ones you want. That creates a fresh, empty copy of that app
-just for you. Adding an app takes a moment and then it appears in your list.
+Click **Add** on the ones you want. Adding takes you straight into the app
+rather than back to the list — it is set up the instant you press the button.
+For the apps that keep data on the server, your own empty database is created
+the first time the app actually opens, so nothing exists until you use it.
 
 You can add more later. Adding an app you have used before does not wipe
 anything; removing one is the action that asks you to confirm.
@@ -75,14 +77,16 @@ Worth knowing:
 
 - **Your data lives in two places.** These are local-first apps: the copy in
   your browser is the real one, and the server holds a synced backup. That is
-  why they keep working when the network does not.
+  why they keep working when the network does not. Some of the apps here have no
+  server side at all, and then the browser copy is the only copy — the dashboard
+  says which (see below).
 - **Sync happens automatically**, and each app has a Sync button if you want to
   force it. If you use an app on your laptop and your phone, sync on both to
   keep them together.
 - **Offline works.** Once an app has loaded, it keeps working with no
   connection. Changes sync when you are back.
-- **You can install them.** Both apps are installable as PWAs — your browser
-  will offer "Install" or "Add to Home Screen". Do this per app.
+- **You can install them.** Every app here is installable as a PWA — your
+  browser will offer "Install" or "Add to Home Screen". Do this per app.
 - **Bookmark the app itself**, not the chooser. `/<your-name>/readerr/` goes
   straight there.
 - **The first load after a while is slightly slow.** Some apps you have not used
@@ -104,12 +108,27 @@ database takes on the server, along with these links:
   anything: add the app again and your data comes back.
 - **Explore database** — opens the app's data in the SQLite viewer, described
   below.
+- **Release notes** — what changed in the version of that app you are running,
+  in a pop-up. Only appears for apps that ship one, and it names the date the
+  version was built and links to the exact code it was built from.
+
+Each card also carries a small version badge, and says **Running** or
+**Sleeping** — see the last point above about the first click being slow.
 
 Some apps show only **Remove**, and say "no database" where the others show a
 size. Those are the ones that keep everything in your browser and never send it
 anywhere — there is no server-side copy to log, download or explore, so those
-three links would have nothing to open. Backing one of those up means using
-whatever export the app itself offers.
+links would have nothing to open. Backing one of those up means using
+whatever export the app itself offers, and **Remove** on one of them leaves your
+browser's copy exactly where it was: it takes the app off the dashboard, and the
+server has nothing to give back because it never had anything.
+
+At the bottom of every page is the name of this site and the version of the
+gateway itself — `Muxxerr — v0.2.0`. Clicking that version opens the same kind
+of release-notes pop-up the app cards have, for the front door rather than for
+an app: what changed, when this build was made, and which commit it came from.
+If it is plain text instead of a button, the server was built without those
+notes, which is not a problem — it only means there is nothing to show.
 
 ## Looking inside your data
 
@@ -142,7 +161,12 @@ Changing it **signs you out everywhere else** — every other browser, phone and
 tab. That is intentional: it is the mechanism that gets an old device out of
 your account. You will need to sign in again on each one.
 
-Your recovery passphrase does not change when your password does.
+Your recovery passphrase does not change when your password does. Changing it is
+its own action on the same page: **Account** → Recovery passphrase → **Generate
+a new passphrase**. It asks for your current password, shows six new words once,
+and the old six stop working the moment it succeeds — so do it if you are not
+sure where your copy of the original ended up, and write the new one down before
+you leave the page.
 
 ## 6. If you forget your password
 
@@ -160,11 +184,15 @@ and the wait doubles each time. This is deliberate and there is no way around it
 Once the reset succeeds you are signed out of every device, same as a normal
 password change. **You are also shown a brand-new six-word passphrase** — your
 old one stops working the moment you use it to reset, so save the new one exactly
-the way you saved the first (see step 2). This is the one time the passphrase
-changes; an ordinary password change (step 5) leaves it alone.
+the way you saved the first (see step 2). This is the only time the passphrase
+changes without your asking: an ordinary password change (step 5) leaves it
+alone, and rotating it deliberately is the Account action described there.
 
-**If you have lost the passphrase too**, an administrator can reset your account
-manually. Your app data is untouched by this.
+**If you have lost the passphrase too**, ask an administrator. They cannot read
+your old one and they do not set a password for you — what they can do is issue
+you a *new* passphrase and pass it on. You then use **Forgot your password?**
+with it, exactly as above, and choose your own password. Until you do, the
+account cannot be signed into at all. Your app data is untouched by any of this.
 
 ## Things that will surprise you
 
@@ -183,7 +211,9 @@ your browser. Sign back in and it is all there.
 **Removing an app does *not* delete its data.** "Remove" just takes the app off
 your dashboard; your database stays on the server, and adding the app again
 brings it all back. The confirmation dialog is only making sure you meant to
-tidy up, not warning you about losing anything.
+tidy up, not warning you about losing anything. For the apps with no server-side
+database, there is nothing on the server to keep or return — removing them does
+not touch the copy in your browser either, which is where all of it was.
 
 **Nobody can read your data through the apps** — every user gets a genuinely
 separate copy. The person running the server can, though: they have the files.

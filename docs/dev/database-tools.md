@@ -11,6 +11,7 @@ entire design, so it is worth being explicit about.
 | Touches the live database | **Never** | **Always** |
 | Available | Always | Only if `site.sql_console` is true |
 | Gate | None | Type the warning sentence, every visit |
+| Static apps | Not listed | Not listed, and refused if named directly |
 
 ## Why they are separate pages
 
@@ -30,7 +31,9 @@ client-side. The database it operates on is one of:
 
 - **a snapshot of one of your apps**, fetched from the same `/apps/<app>/export`
   endpoint the dashboard's "Download data" link uses — `VACUUM INTO`, so it is a
-  consistent point-in-time copy taken without blocking the running app;
+  consistent point-in-time copy taken without blocking the running app. An
+  admin's list additionally carries everyone else's instances, pointed at
+  `/admin/instances/<user>/<app>/export` (`internal/web/tools.go:84-101`);
 - **a `.db` file you upload**, which never leaves your machine; or
 - **an empty database**, for scratch work.
 
@@ -41,6 +44,31 @@ than a list of forbidden keywords, which is the only version of it that cannot
 be worked around.
 
 Exports come back out of the browser as a `.db` file or as a SQL dump.
+
+### Static apps are not in the list
+
+`snapshotSources` skips any app whose `kind` is not `sync`
+(`internal/web/tools.go:69-71` and `:92-94`). A static app — learn-anywhere-builder
+and local-sync-template, the two that ship — has no server-side database at all;
+its data lives in the browser. There is nothing to snapshot, so it never appears
+in the picker, and the same reasoning removes its "Explore database" link from
+the dashboard (`internal/web/handlers.go:111-117`).
+
+Both export endpoints refuse one independently, because the URL is guessable and
+the routes are not kind-aware: `/apps/<app>/export` answers 404 with "keeps
+everything in your browser — there is no database on the server to download"
+(`handlers.go:217-220`), and `/admin/instances/<user>/<app>/export` with "is a
+static app — it stores nothing on the server" (`admin.go:372-375`). Without
+those two guards the request would reach the exporter with `db_file` empty and
+fail as either a 404 about an instance that has "never been opened" or a 500
+from vacuuming a directory — both of which read as a bug in the gateway rather
+than a category error.
+
+One consequence worth knowing before it puzzles somebody: a user whose only apps
+are static gets an empty picker under "One of your apps", and the template's
+fallback hint tells them to add an app from the dashboard
+(`internal/web/templates/sqlite.html:81-86`). They have; those apps simply have
+no database. Upload and "new empty database" still work.
 
 ### Implementation notes
 
@@ -94,14 +122,34 @@ Three things guard it, each for a different failure:
    only in the page you just unlocked, so a bookmark, the back button, or a tab
    left open overnight all put the warning back in front of you. The risk being
    defended against is not mistyping; it is forgetting which database this tab
-   was pointed at.
+   was pointed at. The token is also consumed and reissued on *every* execution
+   (`internal/web/sqlconsole.go:164-173`), so a resubmitted form post cannot run
+   the same destructive statement twice.
 3. **Stopping the instance first** — two processes writing one SQLite file is
    survivable right up until one of them changes the schema the other has
    cached. The child is stopped before anything runs and starts again on the
    owner's next request.
 
-Every unlock, failed unlock, and execution is written to the audit log with the
-first line of the statement.
+Which database gets written to is settled by `resolveConsoleTarget`
+(`sqlconsole.go:226-251`): the `user/app` form addresses somebody else's
+instance and is admin-only, the target user must actually have that instance,
+and the app must be a sync app — a static one is refused by title
+(`sqlconsole.go:239-241`), *Learn Anywhere Builder has no database*, rather than
+being allowed to reach `executeLiveSQL` with an empty `db_file`, where the path
+would resolve to the instance directory itself.
+
+Unlocks and failed unlocks are audited as `sqlconsole.unlock` and
+`sqlconsole.unlock.failed` (`sqlconsole.go:132`, `:137`); an execution is
+audited as `sqlconsole.execute` against `<owner>/<app>`, and it is that entry
+that carries the first line of the statement as its detail (`sqlconsole.go:204`),
+alongside a warning in the gateway log.
+
+Two ceilings apply to a run: 500 rows returned to the page (`maxConsoleRows`,
+`sqlconsole.go:48-50`, which sets the "truncated" marker rather than failing)
+and 60 seconds of wall clock for the whole script (`sqlconsole.go:268`). A
+multi-statement paste shows the result set of the **last** statement that
+produced one (`sqlconsole.go:308-310`) — what every SQL shell does — while the
+affected-row counts of the rest are summed.
 
 ### What it does not do
 
@@ -122,6 +170,12 @@ first line of the statement.
 
 `splitStatements` finds statement boundaries without being a SQL parser. It
 handles semicolons inside string literals, quoted identifiers, and both comment
-styles. It does **not** understand `BEGIN … END` in a trigger body, so a
-`CREATE TRIGGER` has to be run on its own. This is tested in
-`internal/web/sqlconsole_test.go` and called out in the page's help text.
+styles, and an unterminated literal is deliberately left as a single statement
+so that SQLite reports the syntax error rather than the splitter guessing. Those
+cases are covered by `TestSplitStatements` and
+`TestSplitStatementsUnterminatedString` (`internal/web/sqlconsole_test.go:55-112`).
+
+It does **not** understand `BEGIN … END` in a trigger body, so a `CREATE TRIGGER`
+has to be run on its own. That gap has no test — it is documented instead, in
+the source comment (`sqlconsole.go:362-369`) and in the page's help text
+(`internal/web/templates/sqlconsole.html:118-121`).

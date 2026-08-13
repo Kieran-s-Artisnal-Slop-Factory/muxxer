@@ -1,6 +1,10 @@
-// muxbuild turns the apps declared in apps.json into the two artifacts the
-// gateway knows how to serve: a compiled Go backend and a built frontend whose
-// every internal URL contains the /__MUX__ sentinel.
+// muxbuild turns the apps declared in apps.json into the artifacts the gateway
+// serves out of runtime/: a built frontend whose internal URLs carry the
+// /__MUX__ sentinel, a compiled Go backend for each app of kind sync (a static
+// app has neither process nor binary), and the build.json + changelog.html pair
+// that puts a version badge and release notes on the dashboard. muxxerr's own
+// two — runtime/gateway.json and runtime/changelog.html — are written on every
+// run as well; see writeGatewayInfo in buildinfo.go.
 //
 // This is a Go program rather than a shell script (or a Makefile, or an npm
 // "build:all") for one reason: verification. The gateway's whole trick is
@@ -8,10 +12,16 @@
 // frontend is ever built without --base — a typo, a stale astro.config, a
 // shell that ate the leading slash of "/__MUX__" — the build still succeeds,
 // the dist still looks fine, and the app breaks only later, in the browser, as
-// 404s on assets that were emitted with the wrong prefix. So after every
-// frontend build this program walks the output and refuses to pass unless the
+// 404s on assets that were emitted with the wrong prefix. So after every Astro
+// build this program walks the output and refuses to pass unless the
 // placeholder actually made it into the files. A shell script would happily
 // hand you a broken dist with exit code 0.
+//
+// The refusal is limited to that path, and to apps that asked for a sentinel:
+// a frontend with no package.json is copied rather than built (copyFrontend),
+// where a hand-written app may legitimately use relative URLs throughout, so
+// the placeholder is counted and reported instead of enforced — and an app
+// that sets "base_placeholder": "" has opted out of rewriting entirely.
 //
 // The second reason is argument handling. `--base=/__MUX__` has to arrive at
 // astro byte for byte. Every argument here goes through exec.Command's
@@ -208,6 +218,10 @@ func run(configPath string, only stringList, skipFrontend, skipBackend, verbose,
 	}
 	wg.Wait()
 
+	// The gateway's own build metadata and release notes, recorded on every run
+	// including -only, because they describe muxxerr rather than any app.
+	writeGatewayInfo(ctx, cfg)
+
 	// The summary is a table, so it goes to stdout through tabwriter rather
 	// than through slog: key=value pairs do not line up, and lining up is the
 	// entire point of a summary.
@@ -312,10 +326,15 @@ func (t *task) buildBackend(ctx context.Context, tc *toolchain) error {
 //
 // Two shapes are supported, distinguished by whether the frontend directory has
 // a package.json. A node project is built with Astro and the sentinel base; a
-// plain directory of files — the frontend-only apps this gateway is also meant
-// to host — is copied verbatim. Running `npm ci` against a folder of hand-
-// written HTML would fail with an npm usage error that says nothing useful
-// about what is actually wrong.
+// plain directory of files is copied verbatim, because running `npm ci` against
+// a folder of hand-written HTML would fail with an npm usage error that says
+// nothing useful about what is actually wrong.
+//
+// That split is not the kind split. Both static apps in apps.json —
+// learn-anywhere-builder and local-sync-template — are Astro projects vendored
+// whole, so they set "frontend_dir": "." and come down this path exactly as a
+// sync app's frontend does. What decides is the presence of a build, not the
+// presence of a backend.
 func (t *task) buildFrontend(ctx context.Context, tc *toolchain) error {
 	src := t.cfg.FrontendSrc(t.app)
 	dist := t.cfg.DistDir(t.app)
@@ -647,10 +666,10 @@ func fileExists(path string) bool {
 // shape it serves for a built app, and so the source directory is never the
 // thing being read from at request time.
 //
-// The sentinel base is optional here. A hand-written static app can perfectly
-// well use relative URLs and never mention it, so unlike the Astro path this
-// does not fail when the placeholder is absent — it just reports the count and
-// lets the operator notice.
+// The sentinel base is optional here. A hand-written directory of files can
+// perfectly well use relative URLs and never mention it — this is the shape of
+// the frontend, not its kind — so unlike the Astro path this does not fail when
+// the placeholder is absent. It reports the count and lets the operator notice.
 func (t *task) copyFrontend(src, dist string) error {
 	fmt.Fprintf(t.out, "# no package.json — copying static files verbatim\n")
 	if !dirExists(src) {

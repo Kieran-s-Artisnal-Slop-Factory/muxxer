@@ -2,10 +2,10 @@ package gateway
 
 import "testing"
 
-// The manifest and icons are the only things served without a session, so the
-// rule for what counts must be exact. A path that escapes the app's dist
-// directory, or that reaches a file this list did not intend, would be an
-// unauthenticated read of whatever it landed on.
+// The manifest, the icons and robots.txt are the only things served without a
+// session, so the rule for what counts must be exact. A path that escapes the
+// app's dist directory, or that reaches a file this list did not intend, would
+// be an unauthenticated read of whatever it landed on.
 func TestIsPublicAsset(t *testing.T) {
 	yes := []string{
 		"/manifest.webmanifest",

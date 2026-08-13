@@ -3,9 +3,11 @@
 // run and proxied.
 //
 // The file is deliberately plain JSON with no dependencies: the build
-// orchestrator (cmd/muxbuild) and the gateway (cmd/mux) read the same file,
-// and local-sync-template can emit an entry for a generated app without
-// pulling in a YAML library.
+// orchestrator (cmd/muxbuild) and the gateway (cmd/mux) read the same file, and
+// an entry can be written by hand with nothing but a text editor. Emitting one
+// from a generator is the case that motivated the choice — see
+// patches/04-generator.md §4.4, which is still a proposal — and it costs that
+// generator no YAML library.
 package config
 
 import (
@@ -48,7 +50,10 @@ type Site struct {
 	Addr string `json:"addr"`
 	// DataDir holds the auth database and every per-user app database.
 	DataDir string `json:"data_dir"`
-	// RuntimeDir holds build output: compiled backends and built frontends.
+	// RuntimeDir holds everything muxbuild produces: per app a compiled
+	// backend, a built frontend, build.json and changelog.html; at its root
+	// the gateway's own gateway.json and changelog.html; and under sources/
+	// the checkout of any git+ source.
 	RuntimeDir string `json:"runtime_dir"`
 	// SignupsEnabled lets anyone register. Admins can flip this at runtime;
 	// the value here is only the initial default seeded on first boot.
@@ -95,12 +100,22 @@ type App struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	// Kind is "sync" (Go backend + frontend) or "static" (frontend only).
+	//
+	// Static means no child process and therefore no instance database, which
+	// the rest of the gateway has to agree about: the dashboard offers a static
+	// app no logs, no database explorer and no data download, and both export
+	// routes refuse one outright rather than let it reach a snapshot of a
+	// database that was never going to exist. The sync-only fields below are
+	// accepted on a static app and silently inert — see
+	// docs/dev/the-kinds-system.md.
 	Kind Kind `json:"kind"`
 
 	// Source is the app's repository root, relative to apps.json.
 	Source string `json:"source"`
 	// BackendDir and FrontendDir are relative to Source. BackendDir is
-	// ignored for static apps.
+	// ignored for static apps. FrontendDir is "." for a repository that is
+	// itself the frontend — an Astro project vendored whole, which is what both
+	// static apps here are.
 	BackendDir  string `json:"backend_dir"`
 	FrontendDir string `json:"frontend_dir"`
 
@@ -111,8 +126,13 @@ type App struct {
 
 	// HealthPath is polled after spawning to decide the instance is ready.
 	HealthPath string `json:"health_path"`
-	// BackupPath returns a consistent copy of the instance database; the
-	// admin export endpoint proxies to it. Empty means "copy the file".
+	// BackupPath names an app endpoint that hands back a copy of the instance
+	// database. Nothing in the gateway reads it: exports are taken here, with
+	// VACUUM INTO against the file, precisely because an app's own /backup can
+	// serve a body spliced from two points in time — the reasoning is in
+	// internal/gateway/export.go. The field stays because apps.json declares it
+	// and Load runs with DisallowUnknownFields, so deleting it would turn a
+	// working config into a parse error.
 	BackupPath string `json:"backup_path"`
 	// DBFile is the database filename inside the instance's data directory.
 	DBFile string `json:"db_file"`
@@ -369,8 +389,9 @@ func (c *Config) BinaryPath(a *App) string {
 	return filepath.Join(c.AppRuntimeDir(a), name)
 }
 
-// AppBuildPath is the per-app build metadata (version + commit) that muxbuild
-// writes and the dashboard reads. See internal/version.AppBuild.
+// AppBuildPath is the per-app build metadata — version, commit, build time and
+// repository — that muxbuild writes and the dashboard reads. See
+// internal/version.AppBuild.
 func (c *Config) AppBuildPath(a *App) string {
 	return filepath.Join(c.AppRuntimeDir(a), "build.json")
 }
@@ -379,6 +400,22 @@ func (c *Config) AppBuildPath(a *App) string {
 // in a modal from the dashboard. Absent when the app has no CHANGELOG.md.
 func (c *Config) AppChangelogPath(a *App) string {
 	return filepath.Join(c.AppRuntimeDir(a), "changelog.html")
+}
+
+// GatewayBuildPath and GatewayChangelogPath are muxxerr's own build metadata and
+// rendered release notes — the same two artefacts every app gets, for the
+// gateway itself, which is what the version link in the footer opens.
+//
+// They sit at the root of the runtime directory rather than under apps/ because
+// the gateway is not an app: nothing serves it at /<user>/<name>/ and it has no
+// instance. Note that the version shown beside them comes from the embedded
+// VERSION file, never from gateway.json — see writeGatewayInfo.
+func (c *Config) GatewayBuildPath() string {
+	return filepath.Join(c.abs(c.Site.RuntimeDir), "gateway.json")
+}
+
+func (c *Config) GatewayChangelogPath() string {
+	return filepath.Join(c.abs(c.Site.RuntimeDir), "changelog.html")
 }
 
 // InstanceDir is the private data directory for one (user, app) pair.

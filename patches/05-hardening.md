@@ -45,11 +45,15 @@ read/write access to that user's database, with no session and no username.
 +	addr := envOr("BIND_ADDR", "127.0.0.1") + ":" + envOr("PORT", "8080")
 ```
 
-**Gateway coverage:** partial and unsatisfying. The supervisor already binds the
-child to an ephemeral port and only ever dials `127.0.0.1:<port>` itself, and it
-sets `BIND_ADDR=127.0.0.1` in the child's environment — which today the child
-ignores. Applying this patch is what makes that setting real. Until then the
-only defence is a host firewall.
+**Gateway coverage:** none, and this page previously claimed otherwise. The
+supervisor binds the child to an ephemeral port and only ever dials
+`127.0.0.1:<port>` itself, but it does **not** set `BIND_ADDR` — `childVars`
+sets `DB_PATH`, `PORT` and `STATIC_DIR`, merges the app's `env` and re-exports
+`VAPID_*`, and nothing anywhere in `cmd/` or `internal/` mentions `BIND_ADDR`
+(`internal/supervisor/supervisor.go:905-934`). So this patch is the whole fix,
+not the half that activates an existing setting, and it needs the supervisor
+change alongside it. Until both land, the only defence is a host firewall —
+which is what [security.md](../docs/improvements/security.md) records as C2.
 
 This is the one item on this page worth doing unconditionally, including for
 standalone use.

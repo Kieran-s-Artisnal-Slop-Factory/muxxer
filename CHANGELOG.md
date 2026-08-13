@@ -2,6 +2,23 @@
 
 ## Features
 
+- **The gateway has its own version in the footer, and its own release notes.**
+  Every page now ends with `Muxxerr — v0.2.0`, where the version opens the same
+  release-notes modal the app cards use, rendered from this file. `muxbuild`
+  records muxxerr's commit, build time and repository URL to
+  `runtime/gateway.json` and renders `CHANGELOG.md` to `runtime/changelog.html`
+  on every run, `-only` included. Without those (a checkout that has not been
+  built) the footer prints the version as plain text rather than an inert
+  button. The footer's old tagline is gone.
+- **Release-notes modals say which build they describe.** Every modal — the new
+  gateway one and every app's — now carries a line under the title: the build
+  date in prose ("Built August 12th, 2026") and the commit as a chip linking to
+  that exact commit in the app's repository. The repository URL comes from the
+  source checkout's `origin` remote, captured at build time and normalised to
+  https with any credentials stripped; `scp`-style and `ssh://` remotes are
+  rewritten, and anything that cannot become a browsable URL leaves the hash as
+  plain text instead of a link that goes nowhere. The modal markup itself is now
+  one shared template rather than two copies that had already drifted.
 - **Two more apps, and the first two that are frontend-only.**
   [learn-anywhere-builder](https://github.com/Kieran-s-Artisnal-Slop-Factory/learn-anywhere-builder)
   and
@@ -28,6 +45,14 @@
   with its own `reader-template/` submodule missing — which builds, serves and
   works right up to the moment somebody exports a course. The fallback now
   clones `--recurse-submodules --shallow-submodules`.
+- **An app's logs outlived the app.** `ForgetLogs` existed, said in its own doc
+  comment that nothing called it, and nothing did — so removing an app stopped
+  its child and left the log tail in memory. Adding the app again opened its log
+  page on lines written before the removal, describing an instance the user
+  believed they had got rid of. It is now called from both places that end an
+  instance's life: removing an app, and deleting an account — the latter across
+  every configured app rather than only the running ones, since an instance that
+  idled out hours ago still has a tail.
 - **`test/api.sh` asserted a file readerr does not ship.** `favicon.svg` was in
   the anonymous-PWA-asset loop, but readerr builds `icon.svg` and `favicon.ico`,
   so that assertion could never pass. It is now the assertion that actually
@@ -36,6 +61,38 @@
 
 ## Other
 
+- **Docs — an overhaul of `docs/dev` and `docs/admin`.** Every document was
+  audited against the source and corrected. The two worst were in
+  [architecture.md](docs/dev/architecture.md): it claimed each child process
+  gets its own `TZ` and its own `NOTIFY_INTERVAL_SECONDS` (it does not — the
+  child inherits the gateway's environment, and `env` is per-*app*, so two users
+  of workoutt share both), and it described rewriting as something that happens
+  to a proxied stream, which has not been true since static apps existed. Also
+  corrected: that an unauthenticated request is redirected to `/login` (a
+  script-initiated one gets a 401 and JSON), that reserved names are checked
+  only at load and signup (they are checked on every request), and the
+  directory-tree section, which predated several files.
+- **Docs — code comments.** Comments across `internal/` and `cmd/` were brought
+  back in line with the code they sit above; nothing under `apps/` was touched,
+  and the change was verified to be comments-only by comparing every file's
+  comment-stripped syntax tree against `HEAD`. Several comments that were merely
+  restating their own code were deleted rather than rewritten.
+- **Patches — two stale claims.** [05-hardening.md](patches/05-hardening.md)
+  said the supervisor "sets `BIND_ADDR=127.0.0.1` in the child's environment —
+  which today the child ignores", making §5.1 look like the half of a fix that
+  activates an existing setting. Nothing in `cmd/` or `internal/` mentions
+  `BIND_ADDR` at all, so the patch is the whole fix and needs a supervisor
+  change beside it. [04-generator.md](patches/04-generator.md)'s diff context had
+  drifted by one import.
+- **An empty `.work/`** at the repository root, left behind by an older
+  `api.sh` that ran from there rather than from `test/`, was removed.
+- **Docs — a refactor plan.** New
+  [further-cleanup.md](docs/improvements/further-cleanup.md): five places where
+  the code says the same thing twice, ranked by value against risk. The first
+  has already diverged — `serveStatic` strips `Range` before handing a request
+  to the file server and `ServePublicAsset` does not, so a public asset fetched
+  with `Range` and `Accept-Encoding: gzip` is re-compressed after the headers
+  describing it were written.
 - **Docs — the kinds system.** New [docs/dev/the-kinds-system.md](docs/dev/the-kinds-system.md):
   what a `kind` decides, all twenty-one places the code branches on it, the
   fields that are silently inert under `static`, the code that assumes a kind

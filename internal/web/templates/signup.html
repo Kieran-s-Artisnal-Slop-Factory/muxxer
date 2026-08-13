@@ -91,10 +91,12 @@
 	var out = document.getElementById("url-preview-name");
 	if (!field || !out) return;
 
-	// The same normalisation the server applies (NormaliseUsername plus the
-	// character rule in ValidateUsername), so the preview shows the address you
-	// will actually get rather than the characters you typed. Someone entering
-	// "Kieran Wood" should see kieran-wood before they submit, not after.
+	// Lower-cases and trims the way the server does (NormaliseUsername), and
+	// swaps anything outside the allowed set for a dash so the preview stays a
+	// plausible URL while someone is still typing. It agrees with the server for
+	// every name the server will accept; for one it will not — "Kieran Wood" —
+	// the preview reads kieran-wood, but ValidateUsername rejects rather than
+	// rewrites, so this is a suggestion and not the address they will be given.
 	function normalise(v) {
 		return v.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
 	}
