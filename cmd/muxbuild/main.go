@@ -51,6 +51,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -125,6 +126,7 @@ func run(configPath string, only stringList, skipFrontend, skipBackend, verbose,
 		t := &task{cfg: cfg, app: a}
 		t.wantBackend = a.Kind == config.KindSync && !skipBackend
 		t.wantFrontend = !skipFrontend && dirExists(cfg.FrontendSrc(a))
+		t.framework = resolveFramework(a, cfg.FrontendSrc(a))
 		if !skipFrontend && !t.wantFrontend {
 			// A sync app without a frontend directory is legitimate (an API-only
 			// service); a static app without one is a config error, since the
@@ -257,6 +259,11 @@ type task struct {
 
 	wantBackend  bool
 	wantFrontend bool
+	// framework is resolved during planning, not at config load: a git+ source
+	// has not been fetched when the config is parsed, so detecting there would
+	// see an empty directory and copy the app instead of building it. Never
+	// FrameworkDetect by the time build runs.
+	framework config.Framework
 
 	buf *bytes.Buffer
 	out io.Writer
@@ -322,91 +329,94 @@ func (t *task) buildBackend(ctx context.Context, tc *toolchain) error {
 	return nil
 }
 
-// buildFrontend produces the app's dist directory.
+// buildFrontend produces the app's dist directory, and then refuses to publish
+// one that would not work.
 //
-// Two shapes are supported, distinguished by whether the frontend directory has
-// a package.json. A node project is built with Astro and the sentinel base; a
-// plain directory of files is copied verbatim, because running `npm ci` against
-// a folder of hand-written HTML would fail with an npm usage error that says
-// nothing useful about what is actually wrong.
-//
-// That split is not the kind split. Both static apps in apps.json —
-// learn-anywhere-builder and local-sync-template — are Astro projects vendored
-// whole, so they set "frontend_dir": "." and come down this path exactly as a
-// sync app's frontend does. What decides is the presence of a build, not the
-// presence of a backend.
+// The build itself belongs to a Builder chosen by the app's framework; what
+// stays here is the part that must hold whoever built it. Universal checks run
+// before per-framework ones so that "there is no index.html" is never reported
+// as a SvelteKit trailing-slash problem.
 func (t *task) buildFrontend(ctx context.Context, tc *toolchain) error {
-	src := t.cfg.FrontendSrc(t.app)
-	dist := t.cfg.DistDir(t.app)
-
-	if !fileExists(filepath.Join(src, "package.json")) {
-		return t.copyFrontend(src, dist)
+	b, ok := builders[t.framework]
+	if !ok {
+		// Unreachable through the config, which validates the value at load;
+		// reachable if a builder is dropped from the registry without updating
+		// config.Frameworks, which is what TestRegistryCoversEveryFramework
+		// catches before a build has to.
+		return fmt.Errorf("no builder registered for framework %q", t.framework)
+	}
+	env := &BuildEnv{
+		Src:         t.cfg.FrontendSrc(t.app),
+		Dist:        t.cfg.DistDir(t.app),
+		Placeholder: t.app.BasePlaceholder,
+		Tools:       tc.tools,
+		Out:         t.out,
+	}
+	if err := os.MkdirAll(filepath.Dir(env.Dist), 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(env.Dist), err)
+	}
+	fmt.Fprintf(t.out, "# framework: %s\n", t.framework)
+	if err := b.Build(ctx, env); err != nil {
+		return err
 	}
 
-	// `npm ci` is slow (tens of seconds) and wipes node_modules, so it runs
-	// only when there is no node_modules at all. Anyone who has changed
-	// package.json can rerun with -clean or delete the directory; making every
-	// build pay for a reinstall to catch that rare case is the wrong trade.
-	if !dirExists(filepath.Join(src, "node_modules")) {
-		if err := t.exec(ctx, src, tc.npm, []string{"ci"}); err != nil {
-			return fmt.Errorf("npm ci: %w", err)
-		}
-	} else {
-		fmt.Fprintf(t.out, "# node_modules present, skipping npm ci\n")
-	}
-
-	if err := os.MkdirAll(filepath.Dir(dist), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(dist), err)
-	}
-	// --base carries the sentinel; --outDir puts the result under the runtime
-	// directory instead of inside the app's source tree, so the source repo
-	// stays clean and `git status` in workoutt/readerr shows nothing after a
-	// gateway build. Both are single argv entries with no shell in between.
-	args := []string{
-		"astro", "build",
-		"--base=" + t.app.BasePlaceholder,
-		"--outDir", dist,
-	}
-	if err := t.exec(ctx, src, tc.npx, args); err != nil {
-		return fmt.Errorf("astro build: %w", err)
-	}
-
-	stats, err := inspectDist(dist, t.app.BasePlaceholder)
+	stats, err := inspectDist(env.Dist, env.Placeholder)
 	if err != nil {
 		return err
 	}
 	t.dist = stats
 
-	if !stats.hasIndex {
-		return fmt.Errorf("frontend build produced no index.html in %s (%d files); "+
-			"the gateway serves index.html as the app shell and cannot mount this app",
-			dist, stats.files)
-	}
-	// The check this whole program exists for.
-	if t.app.BasePlaceholder != "" && stats.withPlaceholder == 0 {
-		return fmt.Errorf(
-			"frontend built WITHOUT the base placeholder: not one of the %d files in %s contains %q.\n"+
-				"That means --base=%s did not take effect (a shell mangled the argument, or astro.config.* "+
-				"overrides base, or the build was cached from an earlier run).\n"+
-				"The gateway rewrites %s to /<user>/%s/ at serve time; with the sentinel absent it has "+
-				"nothing to rewrite and would silently serve URLs that 404 in the browser. "+
-				"Refusing to publish this dist — rebuild with -clean once the base flag is honoured",
-			stats.files, dist, t.app.BasePlaceholder,
-			t.app.BasePlaceholder, t.app.BasePlaceholder, t.app.Name)
+	for _, check := range append(universalChecks(), b.Checks()...) {
+		if err := check(env, stats); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// npmInstall runs `npm ci`, but only when there is no node_modules at all.
+//
+// It is slow (tens of seconds) and wipes node_modules, so paying for it on every
+// build to catch the rare changed-package.json case is the wrong trade: rerun
+// with -clean, or delete the directory. Shared by every builder that needs a
+// node toolchain, so two of them cannot disagree about it.
+func npmInstall(ctx context.Context, env *BuildEnv) error {
+	if dirExists(filepath.Join(env.Src, "node_modules")) {
+		fmt.Fprintf(env.Out, "# node_modules present, skipping npm ci\n")
+		return nil
+	}
+	npm, err := env.tool("npm")
+	if err != nil {
+		return err
+	}
+	if err := execIn(ctx, env, npm, []string{"ci"}, nil); err != nil {
+		return fmt.Errorf("npm ci: %w", err)
+	}
+	return nil
+}
+
+// execIn is a builder's way to run a child process: in the frontend source
+// directory, with the same no-shell discipline as everything else here.
+func execIn(ctx context.Context, env *BuildEnv, bin string, args []string, extraEnv []string) error {
+	return runChild(ctx, env.Out, env.Src, bin, args, extraEnv)
 }
 
 // exec runs one child process with its arguments passed as a slice. The echoed
 // command line above the output is for reading, not for copy-pasting: it is
 // not shell-quoted, precisely because nothing here goes through a shell.
 func (t *task) exec(ctx context.Context, dir, bin string, args []string, extraEnv ...string) error {
-	fmt.Fprintf(t.out, "# in %s\n$ %s %s\n", dir, bin, strings.Join(args, " "))
+	return runChild(ctx, t.out, dir, bin, args, extraEnv)
+}
+
+// runChild is that same thing without a task: a builder holds a BuildEnv rather
+// than a *task, and both need identical process handling.
+func runChild(ctx context.Context, out io.Writer, dir, bin string, args []string, extraEnv []string) error {
+	fmt.Fprintf(out, "# in %s\n$ %s %s\n", dir, bin, strings.Join(args, " "))
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Stdout = t.out
-	cmd.Stderr = t.out
+	cmd.Stdout = out
+	cmd.Stderr = out
 	// Nil stdin becomes the null device. npx will offer to install a missing
 	// package if it can prompt; with no stdin it fails fast instead of hanging
 	// a parallel build forever on a question nobody can see.
@@ -485,22 +495,36 @@ func inspectDist(dir, placeholder string) (distStats, error) {
 // path rather than re-searching PATH per invocation.
 type toolchain struct {
 	goBin string
-	npm   string
-	npx   string
+	// tools maps a program name to its resolved absolute path, for whatever the
+	// planned builders asked for. A map rather than named fields because the set
+	// is now open: adding a builder that needs a different program should not
+	// mean editing this struct.
+	tools map[string]string
 }
 
 func findToolchain(tasks []*task) (*toolchain, error) {
-	var needGo, needNode []string
+	var needGo []string
+	// Which programs, and which apps want them — so the error can name both.
+	wantedBy := map[string][]string{}
 	for _, t := range tasks {
 		if t.wantBackend {
 			needGo = append(needGo, t.app.Name)
 		}
-		if t.wantFrontend {
-			needNode = append(needNode, t.app.Name)
+		if !t.wantFrontend {
+			continue
+		}
+		// Ask the builder, not the task. Before this, any app with a frontend
+		// directory made npm and npx mandatory, so a folder of hand-written HTML
+		// that shells out to nothing refused to build on a machine without Node
+		// — with a message about building frontends.
+		if b, ok := builders[t.framework]; ok {
+			for _, name := range b.Tools() {
+				wantedBy[name] = append(wantedBy[name], t.app.Name)
+			}
 		}
 	}
 
-	tc := &toolchain{}
+	tc := &toolchain{tools: map[string]string{}}
 	var missing []string
 	if len(needGo) > 0 {
 		p, err := lookTool("go")
@@ -511,20 +535,40 @@ func findToolchain(tasks []*task) (*toolchain, error) {
 		}
 		tc.goBin = p
 	}
-	if len(needNode) > 0 {
-		npm, errNPM := lookTool("npm")
-		npx, errNPX := lookTool("npx")
-		if errNPM != nil || errNPX != nil {
+	// Sorted so the error message is stable rather than map-ordered.
+	names := make([]string, 0, len(wantedBy))
+	for name := range wantedBy {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		p, err := lookTool(name)
+		if err != nil {
 			missing = append(missing, fmt.Sprintf(
-				"npm/npx — needed to build the frontends (%s). Install Node.js 22+ and make sure it is on PATH, or pass -skip-frontend",
-				strings.Join(needNode, ", ")))
+				"%s — needed to build the frontends of %s. Install it (Node.js 22+ provides npm and npx) and make sure it is on PATH, or pass -skip-frontend",
+				name, strings.Join(dedupe(wantedBy[name]), ", ")))
+			continue
 		}
-		tc.npm, tc.npx = npm, npx
+		tc.tools[name] = p
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing build tools:\n  - %s", strings.Join(missing, "\n  - "))
 	}
 	return tc, nil
+}
+
+// dedupe keeps the first occurrence of each string, so an app that wants both
+// npm and npx is not listed twice against one of them.
+func dedupe(in []string) []string {
+	seen := map[string]bool{}
+	out := in[:0:0]
+	for _, v := range in {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // lookTool resolves an external program, with a Windows wrinkle.
@@ -659,34 +703,6 @@ func dirExists(path string) bool {
 func fileExists(path string) bool {
 	st, err := os.Stat(path)
 	return err == nil && !st.IsDir()
-}
-
-// copyFrontend stages a frontend that needs no build step: a directory of
-// static files, copied into the runtime tree so the gateway serves the same
-// shape it serves for a built app, and so the source directory is never the
-// thing being read from at request time.
-//
-// The sentinel base is optional here. A hand-written directory of files can
-// perfectly well use relative URLs and never mention it — this is the shape of
-// the frontend, not its kind — so unlike the Astro path this does not fail when
-// the placeholder is absent. It reports the count and lets the operator notice.
-func (t *task) copyFrontend(src, dist string) error {
-	fmt.Fprintf(t.out, "# no package.json — copying static files verbatim\n")
-	if !dirExists(src) {
-		return fmt.Errorf("frontend directory %s does not exist", src)
-	}
-	if err := os.RemoveAll(dist); err != nil {
-		return fmt.Errorf("clear %s: %w", dist, err)
-	}
-	if err := copyTree(src, dist); err != nil {
-		return err
-	}
-	stats, err := inspectDist(dist, t.app.BasePlaceholder)
-	if err != nil {
-		return err
-	}
-	t.dist = stats
-	return nil
 }
 
 func copyTree(src, dst string) error {

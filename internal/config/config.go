@@ -29,6 +29,109 @@ const (
 	KindStatic Kind = "static"
 )
 
+// Forge names the git hosting software behind an app's origin remote. It exists
+// for one reason: the URL that shows a commit differs per forge, and the
+// remote's hostname cannot be used to work it out — a self-hosted Forgejo at
+// git.example.com is indistinguishable from anything else at that address.
+//
+// It affects nothing but the link on the release-notes chip. Getting it wrong
+// costs a 404 on a link nobody has reason to doubt, which is why the value is
+// declared rather than sniffed, and why an unrecognised one is a config error
+// rather than a fallback to a guess.
+type Forge string
+
+const (
+	// ForgeDefault is the empty value: GitHub, which is what every app here
+	// assumed before this key existed.
+	ForgeDefault Forge = ""
+	ForgeGitHub  Forge = "github"
+	ForgeGitLab  Forge = "gitlab"
+	ForgeGitea   Forge = "gitea"
+	ForgeForgejo Forge = "forgejo"
+	// ForgeLocal is a checkout with no hosting behind it — a path, a bare repo
+	// on the same machine, a remote nobody can browse. The commit hash is still
+	// shown; it just is not a link.
+	ForgeLocal Forge = "local"
+)
+
+// Forges are the accepted values of a `forge` key, for validation and for the
+// error message that lists them. ForgeDefault is deliberately absent: it is
+// "the key was omitted", not something to type.
+var Forges = []Forge{ForgeGitHub, ForgeGitLab, ForgeGitea, ForgeForgejo, ForgeLocal}
+
+// forgeList renders Forges for an error message: `"github", "gitlab", …`.
+func forgeList() string {
+	quoted := make([]string, len(Forges))
+	for i, f := range Forges {
+		quoted[i] = fmt.Sprintf("%q", string(f))
+	}
+	return strings.Join(quoted, ", ")
+}
+
+// ValidForge reports whether f is one of Forges, or empty.
+func ValidForge(f Forge) bool {
+	if f == ForgeDefault {
+		return true
+	}
+	for _, known := range Forges {
+		if f == known {
+			return true
+		}
+	}
+	return false
+}
+
+// Framework selects which builder muxbuild uses for an app's frontend.
+//
+// It is orthogonal to Kind, and the two answer different questions: Kind decides
+// whether there is a child process to supervise, Framework decides how dist/
+// gets made. A sync app and a static app can be built by the same builder, and
+// both shipped static apps are — which is why this is a second key rather than
+// more values of the first. Folding it into Kind would give you astro-static,
+// sveltekit-static, plain-static, and still no way to say "SvelteKit frontend,
+// Go sync backend".
+//
+// The empty value means "detect", not "invalid". Detection needs the source tree
+// on disk, so it happens in muxbuild's planning loop rather than in
+// applyDefaults — a git+ source has not been fetched when the config loads. See
+// docs/improvements/static-kind-expansion.md.
+type Framework string
+
+const (
+	FrameworkDetect    Framework = ""
+	FrameworkAstro     Framework = "astro"
+	FrameworkSvelteKit Framework = "sveltekit"
+	// FrameworkNone is a directory of files with no build step, copied verbatim.
+	// Named "none" rather than "static" so it cannot be confused with the kind
+	// of the same name, which means something else entirely.
+	FrameworkNone Framework = "none"
+)
+
+// Frameworks are the accepted values of a `framework` key. FrameworkDetect is
+// absent for the same reason ForgeDefault is: it means "the key was omitted".
+var Frameworks = []Framework{FrameworkAstro, FrameworkSvelteKit, FrameworkNone}
+
+// ValidFramework reports whether f is one of Frameworks, or empty.
+func ValidFramework(f Framework) bool {
+	if f == FrameworkDetect {
+		return true
+	}
+	for _, known := range Frameworks {
+		if f == known {
+			return true
+		}
+	}
+	return false
+}
+
+func frameworkList() string {
+	quoted := make([]string, len(Frameworks))
+	for i, f := range Frameworks {
+		quoted[i] = fmt.Sprintf("%q", string(f))
+	}
+	return strings.Join(quoted, ", ")
+}
+
 // DefaultPlaceholder is the sentinel base path apps are built with
 // (`astro build --base=/__MUX__`). The gateway replaces it with the real
 // per-user mount prefix on the way out. See internal/gateway/rewrite.go.
@@ -90,11 +193,17 @@ type Site struct {
 	// The read-only snapshot viewer at /tools/sqlite is always available and
 	// is what most people actually want; this is for the times it is not.
 	SQLConsole bool `json:"sql_console"`
+
+	// Forge is the git hosting behind muxxerr's OWN repository, for the commit
+	// link in the footer's release-notes modal. It is here rather than on an app
+	// because the gateway is not one. Same values as an app's; omitted means
+	// GitHub, "local" means show the hash without linking it.
+	Forge Forge `json:"forge"`
 }
 
 // App declares one multiplexable application.
 type App struct {
-	// Name is the URL segment: /<user>/<name>/. Lowercase, URL-safe.
+	// The name that shows up in the URL: /<user>/<name>/. Lowercase letters, digits and dashes (title comes later)
 	Name string `json:"name"`
 	// Title and Description are shown in the app chooser.
 	Title       string `json:"title"`
@@ -112,12 +221,21 @@ type App struct {
 
 	// Source is the app's repository root, relative to apps.json.
 	Source string `json:"source"`
+	// Forge is the git hosting behind that source, and decides the shape of the
+	// commit link on the app's release-notes chip. Omitted means GitHub; "local"
+	// means show the hash without linking it. See Forge.
+	Forge Forge `json:"forge"`
 	// BackendDir and FrontendDir are relative to Source. BackendDir is
 	// ignored for static apps. FrontendDir is "." for a repository that is
 	// itself the frontend — an Astro project vendored whole, which is what both
 	// static apps here are.
 	BackendDir  string `json:"backend_dir"`
 	FrontendDir string `json:"frontend_dir"`
+	// Framework selects the builder for FrontendDir. Empty means muxbuild picks
+	// one by looking for a package.json, which is what it did before this key
+	// existed — so every apps.json written before it keeps building the same
+	// way. See Framework.
+	Framework Framework `json:"framework"`
 
 	// BasePlaceholder is the sentinel the frontend was built with. Empty
 	// disables rewriting entirely — only correct for apps whose assets are
@@ -200,6 +318,14 @@ func (d Duration) D() time.Duration { return time.Duration(d) }
 
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 
+// ValidAppName reports whether a name is a legal URL segment for an app.
+//
+// Exported so a tool that helps somebody write an entry can apply the gateway's
+// own rule rather than a copy of it: a name accepted by such a tool and then
+// rejected at startup would be worse than no help at all. Being reserved is a
+// separate question — see Reserved.
+func ValidAppName(name string) bool { return nameRe.MatchString(name) }
+
 // Load reads and validates apps.json, filling in defaults.
 func Load(path string) (*Config, error) {
 	raw, err := os.ReadFile(path)
@@ -275,6 +401,10 @@ func (c *Config) Validate() error {
 	add := func(format string, args ...any) {
 		problems = append(problems, fmt.Sprintf(format, args...))
 	}
+	if !ValidForge(c.Site.Forge) {
+		add("site: unknown forge %q; use one of %s, or omit it for %s",
+			c.Site.Forge, forgeList(), ForgeGitHub)
+	}
 	if len(c.Apps) == 0 {
 		add("no apps configured")
 	}
@@ -292,6 +422,14 @@ func (c *Config) Validate() error {
 		seen[a.Name] = true
 		if a.Kind != KindSync && a.Kind != KindStatic {
 			add("app %q: kind must be %q or %q", a.Name, KindSync, KindStatic)
+		}
+		if !ValidFramework(a.Framework) {
+			add("app %q: unknown framework %q; use one of %s, or omit it to detect",
+				a.Name, a.Framework, frameworkList())
+		}
+		if !ValidForge(a.Forge) {
+			add("app %q: unknown forge %q; use one of %s, or omit it for %s",
+				a.Name, a.Forge, forgeList(), ForgeGitHub)
 		}
 		if a.Source == "" {
 			add("app %q: source is required", a.Name)

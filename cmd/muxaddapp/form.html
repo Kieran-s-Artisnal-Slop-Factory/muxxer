@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<!--
+  One page, no build step, no external requests — the same two constraints the
+  gateway's own UI is written under. The tabs are a multi-step form: Basic
+  details, Project settings, Review, Result.
+
+  Nothing here writes anything. The Result tab shows the block to paste and the
+  commands to run, and that is the whole output of this program.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>muxaddapp — describe an app for apps.json</title>
+<style>
+  :root {
+    --bg: #fbfbfc; --surface: #fff; --surface-2: #f3f4f6; --border: #e3e5e8;
+    --text: #16181d; --muted: #5c6370; --accent: #1f6feb; --danger: #b42318;
+    --ok: #0f7b3f; --radius: 8px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --surface: #161a21; --surface-2: #1d222b; --border: #2a303b;
+      --text: #e7e9ee; --muted: #9aa3b2; --accent: #6cb0ff; --danger: #ff8a80; --ok: #6ee7a8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  header { border-bottom: 1px solid var(--border); background: var(--surface); }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 20px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .lede { color: var(--muted); margin: 0; font-size: 14px; }
+  nav { display: flex; gap: 4px; margin-top: 16px; flex-wrap: wrap; }
+  nav button {
+    font: inherit; padding: 8px 14px; border: 1px solid transparent; border-radius: var(--radius);
+    background: none; color: var(--muted); cursor: pointer;
+  }
+  nav button[aria-selected="true"] { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+  fieldset { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 16px; margin: 0 0 16px; }
+  legend { padding: 0 6px; font-weight: 600; font-size: 14px; }
+  label { display: block; margin: 14px 0 0; }
+  .label { font-weight: 500; }
+  .why { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+  input[type=text], select, textarea {
+    width: 100%; padding: 8px 10px; font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+  }
+  input[type=checkbox] { margin-right: 8px; }
+  textarea { font-family: var(--mono); font-size: 13px; min-height: 64px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > label { flex: 1 1 220px; }
+  .actions { display: flex; gap: 8px; margin-top: 18px; }
+  .btn {
+    font: inherit; padding: 8px 16px; border-radius: var(--radius); cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  }
+  .btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  pre {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px; overflow-x: auto; font-family: var(--mono); font-size: 13px; margin: 0;
+  }
+  .cmd { margin: 14px 0; }
+  .cmd code { display: block; background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 10px; font-family: var(--mono); font-size: 13px; overflow-x: auto; }
+  .cmd .why { margin-top: 4px; }
+  .note { color: var(--danger); font-size: 13px; }
+  .problems { border-left: 3px solid var(--danger); padding: 8px 12px; background: var(--surface); margin-bottom: 16px; }
+  .problems ul { margin: 6px 0 0; padding-left: 18px; }
+  .ok { color: var(--ok); }
+  dl.summary { display: grid; grid-template-columns: 180px 1fr; gap: 6px 16px; margin: 0; }
+  dl.summary dt { color: var(--muted); font-size: 14px; }
+  dl.summary dd { margin: 0; font-family: var(--mono); font-size: 13px; word-break: break-all; }
+  .hint { color: var(--muted); font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>muxaddapp</h1>
+    <p class="lede">
+      Describes one app for <code>apps.json</code>. Nothing is written and no git
+      command is run — the Result tab gives you a block to paste and the commands
+      to run yourself.
+    </p>
+    <nav role="tablist">
+      <button role="tab" data-tab="basic" aria-selected="true">1 · Basic details</button>
+      <button role="tab" data-tab="settings" aria-selected="false">2 · Project settings</button>
+      <button role="tab" data-tab="review" aria-selected="false">3 · Review</button>
+      <button role="tab" data-tab="result" aria-selected="false">4 · Result</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section id="tab-basic" role="tabpanel">
+  <fieldset>
+    <legend>The app</legend>
+    <label>
+      <span class="label">Name</span>
+      <p class="why">The name that shows up in the URL: <code>/&lt;user&gt;/&lt;name&gt;/</code>. Lowercase letters, digits and dashes</p>
+      <input type="text" id="name" placeholder="my-app">
+    </label>
+    <div class="row">
+      <label>
+        <span class="label">Title</span>
+        <p class="why">Shown on the dashboard card. Defaults to the name.</p>
+        <input type="text" id="title"  placeholder="My App">
+      </label>
+      <label>
+        <span class="label">Description</span>
+        <p class="why">One line, also on the card.</p>
+        <input type="text" id="description" placeholder="A terse description of the app in one sentence">
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Where the code lives</legend>
+    <label>
+      <span class="label">Git host</span>
+      <p class="why">Decides the shape of the commit link in the release-notes modal. The hostname cannot be used to work this out — a self-hosted Forgejo looks like anything else. <code>local</code> shows the hash without linking it.</p>
+      <select id="forge">
+        <option value="github">github (default)</option>
+        <option value="gitlab">gitlab</option>
+        <option value="gitea">gitea</option>
+        <option value="forgejo">forgejo</option>
+        <option value="local">local — no hosting to link to</option>
+      </select>
+    </label>
+    <label>
+      <span class="label">How it reaches the build</span>
+      <p class="why">A submodule pins an exact commit, and is the only one that makes a rebuild reproducible from this repository alone.</p>
+      <select id="source_kind">
+        <option value="submodule">submodule — vendored into apps/&lt;name&gt;</option>
+        <option value="local">local path — a checkout you are editing</option>
+        <option value="remote">git+ URL — fetched at build time</option>
+      </select>
+    </label>
+    <div class="row" data-when="submodule remote">
+      <label>
+        <span class="label">Repository URL</span>
+        <p class="why">Credentials in the URL are rejected: they would end up in build logs and in <code>.gitmodules</code>.</p>
+        <input type="text" id="repo_url" placeholder="https://github.com/you/readerr.git">
+      </label>
+    </div>
+    <div class="row">
+      <label data-when="submodule">
+        <span class="label">Branch to track</span>
+        <p class="why">Written into <code>.gitmodules</code>. Without it, <code>git submodule update --remote</code> has nothing to follow.</p>
+        <input type="text" id="branch" value="main">
+      </label>
+      <label data-when="remote">
+        <span class="label">Pin to a tag, branch or commit</span>
+        <p class="why">Leave empty to track the default branch — two builds a week apart can then produce different software from identical inputs.</p>
+        <input type="text" id="ref" placeholder="v1.2.0">
+      </label>
+      <label data-when="local">
+        <span class="label">Path</span>
+        <p class="why">Relative to <code>apps.json</code>.</p>
+        <input type="text" id="source" placeholder="../readerr">
+      </label>
+    </div>
+  </fieldset>
+  <div class="actions"><button class="btn btn--primary" data-go="settings">Next: project settings</button></div>
+</section>
+
+<section id="tab-settings" role="tabpanel" hidden>
+  <fieldset>
+    <legend>What it is</legend>
+    <label>
+      <span class="label">Kind</span>
+      <p class="why"><code>sync</code> is a Go backend plus a frontend: one child process and one database per user. <code>static</code> is a frontend only — no process, no database, and the fields below it are simply absent.</p>
+      <select id="kind">
+        <option value="sync">sync — backend and frontend</option>
+        <option value="static">static — frontend only</option>
+      </select>
+    </label>
+    <label>
+      <span class="label">Frontend framework</span>
+      <p class="why">How <code>dist/</code> is built. Orthogonal to kind. <code>none</code> copies the directory verbatim; <code>detect</code> reproduces the old behaviour (a <code>package.json</code> means Astro).</p>
+      <select id="framework">
+        <option value="astro">astro</option>
+        <option value="sveltekit">sveltekit</option>
+        <option value="none">none — copied verbatim</option>
+        <option value="">detect</option>
+      </select>
+    </label>
+    <div id="sveltekit-notice" hidden>
+      <p class="why"><strong>SvelteKit needs three things from the app itself</strong>, because it has no CLI flag for the base path and muxbuild cannot impose one:</p>
+      <pre>svelte.config.js   paths: { base: process.env.BASE_PATH || '', relative: false }
+                   adapter-static pages/assets: process.env.OUT_DIR || 'build'
+                   precompress: false
++layout.js         export const prerender = true
+                   export const trailingSlash = 'always'</pre>
+      <p class="why">Miss <code>trailingSlash</code> and every inner route 404s. Miss <code>relative: false</code> and the build works by a mechanism the gateway knows nothing about. muxbuild checks both and fails the build rather than shipping either.</p>
+    </div>
+    <div class="row">
+      <label>
+        <span class="label">Frontend directory</span>
+        <p class="why">Relative to the source. Use <code>.</code> when the repository <em>is</em> the frontend project — which is the common shape.</p>
+        <input type="text" id="frontend_dir" value="frontend">
+      </label>
+      <label data-when-kind="sync">
+        <span class="label">Backend directory</span>
+        <p class="why">Relative to the source. This is what gets compiled.</p>
+        <input type="text" id="backend_dir" value="backend">
+      </label>
+    </div>
+    <label>
+      <span class="label">Base placeholder</span>
+      <p class="why">The sentinel the frontend is built with, rewritten to the real per-user prefix at serve time. Leave it alone unless you know why you are changing it.</p>
+      <input type="text" id="base_placeholder" value="/__MUX__">
+    </label>
+  </fieldset>
+
+  <fieldset data-when-kind="sync">
+    <legend>The backend</legend>
+    <label>
+      <span class="label">API paths</span>
+      <p class="why"><strong>The field people get wrong.</strong> Every request path that is API rather than frontend, comma-separated. A trailing slash is a prefix match. Miss one and that endpoint 404s whenever the client calls it root-absolutely — cross-check against the app's route table.</p>
+      <input type="text" id="api_prefixes" value="/sync/, /healthz, /backup">
+    </label>
+    <div class="row">
+      <label>
+        <span class="label">Health path</span>
+        <p class="why">Polled after spawn; answering it is what "ready" means.</p>
+        <input type="text" id="health_path" value="/healthz">
+      </label>
+      <label>
+        <span class="label">Database filename</span>
+        <p class="why">Inside <code>data/instances/&lt;user&gt;/&lt;app&gt;/</code>. Defaults to <code>&lt;name&gt;.db</code>.</p>
+        <input type="text" id="db_file">
+      </label>
+    </div>
+    <label>
+      <input type="checkbox" id="always_on">
+      <span class="label">Something happens in this app that no HTTP request triggered</span>
+      <p class="why">Timers, schedulers, background reconciliation, outbound webhooks. If so it must stay running — and the idle timeout must be <code>0s</code>, or the janitor stops it anyway. Setting one without the other is a bug you find at 6am when the reminder does not arrive.</p>
+    </label>
+    <label>
+      <span class="label">Idle timeout</span>
+      <p class="why">Stop the instance after this long with no requests. <code>0s</code> never stops it. Cold start is about a tenth of a second, so a short timeout is usually right.</p>
+      <input type="text" id="idle_timeout" value="30m">
+    </label>
+    <label>
+      <span class="label">Environment</span>
+      <p class="why">One <code>KEY=value</code> per line. <code>DB_PATH</code>, <code>PORT</code> and <code>STATIC_DIR</code> are set by the supervisor and always win.</p>
+      <textarea id="env" placeholder="NOTIFY_INTERVAL_SECONDS=60"></textarea>
+    </label>
+    <label>
+      <span class="label">Guarded routes</span>
+      <p class="why">Endpoints that fetch a URL the caller supplies — they can otherwise be pointed at your private network. One per line: <code>/path param policy</code>, where policy is <code>block-private</code> or <code>allow</code>.</p>
+      <textarea id="guarded" placeholder="/title url block-private"></textarea>
+    </label>
+  </fieldset>
+  <div class="actions">
+    <button class="btn" data-go="basic">Back</button>
+    <button class="btn btn--primary" data-go="review">Next: review</button>
+  </div>
+</section>
+
+<section id="tab-review" role="tabpanel" hidden>
+  <div id="review-problems"></div>
+  <fieldset>
+    <legend>What you entered</legend>
+    <dl class="summary" id="review-summary"></dl>
+    <p class="hint">Go back to change anything — this is the last stop before the block is generated.</p>
+  </fieldset>
+  <div class="actions">
+    <button class="btn" data-go="settings">Back</button>
+    <button class="btn btn--primary" data-go="result">Generate</button>
+  </div>
+</section>
+
+<section id="tab-result" role="tabpanel" hidden>
+  <div id="result-problems"></div>
+  <fieldset>
+    <legend>Add this to the <code>apps</code> array in apps.json</legend>
+    <pre id="result-json">—</pre>
+    <div class="actions"><button class="btn" id="copy-json">Copy</button></div>
+  </fieldset>
+  <fieldset>
+    <legend>Then run</legend>
+    <div id="result-commands"></div>
+  </fieldset>
+  <div class="actions"><button class="btn" data-go="review">Back</button></div>
+</section>
+
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+
+  function show(tab) {
+    ["basic", "settings", "review", "result"].forEach(function (t) {
+      $("tab-" + t).hidden = t !== tab;
+    });
+    document.querySelectorAll("nav button").forEach(function (b) {
+      b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    });
+    if (tab === "review" || tab === "result") { render(tab); }
+    window.scrollTo(0, 0);
+  }
+
+  // Fields that only apply to one source kind, or one app kind, are hidden
+  // rather than disabled: a question that cannot apply should not be on screen
+  // at all. It is the same rule the CLI follows by not asking.
+  function applyVisibility() {
+    var sk = $("source_kind").value;
+    document.querySelectorAll("[data-when]").forEach(function (el) {
+      el.hidden = el.dataset.when.split(" ").indexOf(sk) === -1;
+    });
+    var kind = $("kind").value;
+    document.querySelectorAll("[data-when-kind]").forEach(function (el) {
+      el.hidden = el.dataset.whenKind !== kind;
+    });
+    $("sveltekit-notice").hidden = $("framework").value !== "sveltekit";
+  }
+
+  function parseEnv(text) {
+    var out = {};
+    text.split("\n").forEach(function (line) {
+      var t = line.trim();
+      if (!t) { return; }
+      var i = t.indexOf("=");
+      if (i > 0) { out[t.slice(0, i).trim()] = t.slice(i + 1).trim(); }
+    });
+    return out;
+  }
+
+  function parseGuarded(text) {
+    var out = [];
+    text.split("\n").forEach(function (line) {
+      var parts = line.trim().split(/\s+/);
+      if (parts.length >= 2 && parts[0]) {
+        out.push({ path: parts[0], param: parts[1], policy: parts[2] || "block-private" });
+      }
+    });
+    return out;
+  }
+
+  function draft() {
+    var list = function (s) {
+      return s.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    };
+    return {
+      name: $("name").value.trim(),
+      title: $("title").value.trim(),
+      description: $("description").value.trim(),
+      kind: $("kind").value,
+      framework: $("framework").value,
+      forge: $("forge").value,
+      source_kind: $("source_kind").value,
+      repo_url: $("repo_url").value.trim(),
+      branch: $("branch").value.trim(),
+      ref: $("ref").value.trim(),
+      source: $("source").value.trim(),
+      frontend_dir: $("frontend_dir").value.trim(),
+      backend_dir: $("backend_dir").value.trim(),
+      base_placeholder: $("base_placeholder").value.trim(),
+      health_path: $("health_path").value.trim(),
+      db_file: $("db_file").value.trim(),
+      api_prefixes: list($("api_prefixes").value),
+      env: parseEnv($("env").value),
+      idle_timeout: $("idle_timeout").value.trim(),
+      always_on: $("always_on").checked,
+      guarded_routes: parseGuarded($("guarded").value)
+    };
+  }
+
+  function problemsHTML(problems) {
+    if (!problems || !problems.length) {
+      return '<p class="ok">Nothing to fix.</p>';
+    }
+    var items = problems.map(function (p) {
+      return "<li>" + (p.field ? "<strong>" + p.field + "</strong>: " : "") + escapeHTML(p.message) + "</li>";
+    }).join("");
+    return '<div class="problems"><strong>' + problems.length +
+      " problem(s)</strong> — the gateway would refuse to start on this:<ul>" + items + "</ul></div>";
+  }
+
+  function escapeHTML(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function render(tab) {
+    fetch("/api/render", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(draft())
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (data.error) { $("result-json").textContent = data.error; return; }
+
+      $("review-problems").innerHTML = problemsHTML(data.problems);
+      $("result-problems").innerHTML = problemsHTML(data.problems);
+
+      var dl = $("review-summary");
+      dl.innerHTML = "";
+      (data.summary || []).forEach(function (p) {
+        var dt = document.createElement("dt"); dt.textContent = p.key;
+        var dd = document.createElement("dd"); dd.textContent = p.value || "—";
+        dl.appendChild(dt); dl.appendChild(dd);
+      });
+
+      $("result-json").textContent = data.json;
+
+      var box = $("result-commands");
+      box.innerHTML = "";
+      (data.commands || []).forEach(function (c) {
+        var d = document.createElement("div"); d.className = "cmd";
+        var code = document.createElement("code"); code.textContent = c.run;
+        var why = document.createElement("p"); why.className = "why"; why.textContent = c.why;
+        d.appendChild(code); d.appendChild(why);
+        if (c.note) {
+          var n = document.createElement("p"); n.className = "note"; n.textContent = "note: " + c.note;
+          d.appendChild(n);
+        }
+        box.appendChild(d);
+      });
+    }).catch(function (err) {
+      $("result-json").textContent = String(err);
+    });
+  }
+
+  document.querySelectorAll("nav button").forEach(function (b) {
+    b.addEventListener("click", function () { show(b.dataset.tab); });
+  });
+  document.querySelectorAll("[data-go]").forEach(function (b) {
+    b.addEventListener("click", function () { show(b.dataset.go); });
+  });
+  ["source_kind", "kind", "framework"].forEach(function (id) {
+    $(id).addEventListener("change", applyVisibility);
+  });
+  $("name").addEventListener("input", function () {
+    // The database filename follows the name until somebody types their own.
+    var db = $("db_file");
+    if (!db.dataset.touched) { db.placeholder = ($("name").value.trim() || "<name>") + ".db"; }
+  });
+  $("db_file").addEventListener("input", function () { $("db_file").dataset.touched = "1"; });
+  $("copy-json").addEventListener("click", function () {
+    var text = $("result-json").textContent;
+    // navigator.clipboard is unavailable on a plain-HTTP origin in some
+    // browsers, so fall back to selecting the block — the person can still copy
+    // it, which is the point.
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text);
+      $("copy-json").textContent = "Copied";
+      setTimeout(function () { $("copy-json").textContent = "Copy"; }, 1200);
+    } else {
+      var r = document.createRange(); r.selectNodeContents($("result-json"));
+      var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      $("copy-json").textContent = "Selected — press Ctrl-C";
+    }
+  });
+
+  applyVisibility();
+})();
+</script>
+</body>
+</html>

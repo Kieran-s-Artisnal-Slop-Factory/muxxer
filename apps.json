@@ -16,6 +16,7 @@
       "description": "Reading list, weekly triage and notes. Local-first; the server is a sync target.",
       "kind": "sync",
       "source": "apps/readerr",
+      "framework": "astro",
       "backend_dir": "backend",
       "frontend_dir": "frontend",
       "base_placeholder": "/__MUX__",
@@ -46,6 +47,7 @@
       "description": "Workout planning and logging with push reminders. Local-first; the server is a sync target.",
       "kind": "sync",
       "source": "apps/workoutt",
+      "framework": "astro",
       "backend_dir": "backend",
       "frontend_dir": "frontend",
       "base_placeholder": "/__MUX__",
@@ -74,6 +76,7 @@
       "description": "Offline-first studio for authoring learn-anywhere courses. Static; everything lives in the browser until you export.",
       "kind": "static",
       "source": "apps/learn-anywhere-builder",
+      "framework": "astro",
       "frontend_dir": ".",
       "base_placeholder": "/__MUX__"
     },
@@ -83,6 +86,7 @@
       "description": "Schema builder that generates a local-first Go + Astro starter project. Static; generation and zipping happen client-side.",
       "kind": "static",
       "source": "apps/local-sync-template",
+      "framework": "astro",
       "frontend_dir": ".",
       "base_placeholder": "/__MUX__"
     }

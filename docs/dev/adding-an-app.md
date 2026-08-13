@@ -10,6 +10,13 @@ app is a separate repo of your own).
 startup error that names the key. JSON has no comments — **do not add any, the
 file must parse.** The annotated examples below are why this page exists.
 
+> **There is a tool for this.** `go run ./cmd/muxaddapp` asks the questions on
+> this page one at a time and prints the block to paste plus the git commands to
+> run; `--web` is the same form in a browser. It writes nothing and runs no git
+> command — read [muxaddapp.md](../improvements/muxaddapp.md) for why that is
+> deliberate. This page is still the reference, and the tool is a faster way
+> through it.
+
 ## What makes an app multiplexable
 
 Three requirements, all of which the existing apps happen to meet:
@@ -55,11 +62,32 @@ This is readerr's entry with commentary. Strip the comments before pasting.
   // or a "git+https://…" URL fetched at build time. app-sources.md is the
   // whole of that field.
   "source": "apps/readerr",
+
+  // Which git hosting is behind that source. It affects one thing: the shape of
+  // the commit link on the release-notes chip, which differs per forge and
+  // cannot be worked out from the remote's hostname. Omitted means "github";
+  // "gitlab", "gitea" and "forgejo" each get their own URL form, and "local"
+  // shows the hash without linking it. Anything else fails at load with the
+  // list of accepted values. See versioning.md.
+  "forge": "github",
+
   // Relative to source. Default "backend" and "frontend"; listed for clarity.
   // Note backend_dir is only defaulted for kind: "sync"; frontend_dir is
   // defaulted for both.
   "backend_dir": "backend",
   "frontend_dir": "frontend",
+
+  // How to build frontend_dir. One of "astro", "sveltekit" or "none" (a
+  // directory of files, copied verbatim). Omitting it detects: a package.json
+  // means "astro", no package.json means "none" — which is exactly what
+  // muxbuild did before this key existed, so an older apps.json is unaffected.
+  //
+  // Orthogonal to kind: this says how dist/ is made, kind says whether there is
+  // a child process. A sveltekit frontend with a Go sync backend is a legal
+  // combination. See docs/improvements/static-kind-expansion.md, and note that
+  // sveltekit imposes requirements on the APP's own config — it has no CLI flag
+  // for the base path, so it must read BASE_PATH and OUT_DIR.
+  "framework": "astro",
 
   // The sentinel the frontend was built with. muxbuild passes this to
   // `astro build --base=`, and the gateway substitutes it for the real
@@ -243,6 +271,62 @@ fetched afterwards as ordinary same-origin subresources, **with** the session
 cookie, so they are served by the normal authenticated path like any other file
 in the dist. Only the credential-less fetch needs the allowlist. Installing the
 app as a PWA works, verified in a browser.
+
+## A SvelteKit app
+
+```json
+{
+  "name": "notes",
+  "title": "Notes",
+  "kind": "static",
+  "source": "../notes",
+  "frontend_dir": ".",
+  "framework": "sveltekit",
+  "base_placeholder": "/__MUX__"
+}
+```
+
+That block is the easy half. **SvelteKit has no CLI flag for the base path** —
+`kit.paths.base` is settable only through config — so unlike Astro this cannot
+be imposed from outside, and the app has to meet muxbuild halfway. In
+`svelte.config.js`:
+
+```js
+import adapter from '@sveltejs/adapter-static';
+const base = process.env.BASE_PATH || '';
+export default {
+  kit: {
+    adapter: adapter({
+      pages:  process.env.OUT_DIR || 'build',
+      assets: process.env.OUT_DIR || 'build',
+      precompress: false,
+    }),
+    paths: { base, relative: false },
+  },
+};
+```
+
+and in the root `+layout.js`:
+
+```js
+export const prerender = true;
+export const trailingSlash = 'always';
+```
+
+Every line of that earns its place, and three of them fail in ways worth knowing:
+
+| If you omit | What happens | Caught by |
+|---|---|---|
+| `trailingSlash = 'always'` | routes are emitted as `about.html`, and `http.FileServer` does not try a `.html` extension — so `/` works and **every inner route 404s** | muxbuild, fatal |
+| `relative: false` | asset URLs come out relative and the base is computed from `location` at runtime. The app *works*, but by a mechanism the gateway knows nothing about, and the sentinel survives only in an `assets` property nothing resolves against | muxbuild, fatal |
+| `prerender = true` | adapter-static's `strict` fails the build | SvelteKit itself |
+| `OUT_DIR` | output lands in the app's own `build/` and the gateway serves an empty dist | muxbuild, fatal (no `index.html`) |
+
+One more, which SvelteKit catches and Astro does not: **a root-absolute internal
+link ignores the base**. `<a href="/about">` fails the prerender with "does not
+begin with `base`"; write `{base}/about/` with `base` imported from
+`$app/paths`. Astro will happily emit the same mistake and let you find it in a
+browser.
 
 ## A generated (local-sync-template) app
 

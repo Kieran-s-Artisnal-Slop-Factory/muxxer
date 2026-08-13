@@ -138,6 +138,12 @@ type AppBuild struct {
 	// link, which is the same "show it if it is available" rule as everything
 	// else here.
 	Repo string `json:"repo,omitempty"`
+	// Forge is the hosting software behind Repo, copied from the app's `forge`
+	// key at build time. It decides the shape of the commit URL, which is not
+	// something the remote's hostname can be trusted to reveal — a self-hosted
+	// Forgejo at git.example.com looks exactly like anything else. Empty means
+	// GitHub, which is what every app assumed before this existed.
+	Forge string `json:"forge,omitempty"`
 }
 
 // Empty reports whether there is nothing worth showing — no version and no
@@ -207,7 +213,44 @@ func (b AppBuild) CommitURL() string {
 	if !strings.HasPrefix(repo, "https://") && !strings.HasPrefix(repo, "http://") {
 		return ""
 	}
-	return repo + "/tree/" + commit
+	path := commitPath(b.Forge)
+	if path == "" {
+		return "" // "local", or a forge name nothing knows
+	}
+	return repo + path + commit
+}
+
+// commitPath is the per-forge URL fragment between the repository root and the
+// hash, or "" for a forge that has no browsable one.
+//
+// This is a lookup rather than a guess because the forms genuinely differ, and
+// a wrong one fails silently: it 404s on a host the reader has no reason to
+// doubt. The empty forge is GitHub, which is what every app here used before
+// the key existed and what an app that does not set it still means.
+func commitPath(forge string) string {
+	switch strings.ToLower(strings.TrimSpace(forge)) {
+	case "", "github":
+		// GitHub also serves /commit/<hash>. /tree/<hash> is kept because it is
+		// what this has always emitted and what the badges already link to.
+		return "/tree/"
+	case "gitlab":
+		// The /-/ segment is GitLab's namespace separator; without it a repo
+		// under a subgroup is ambiguous with a project path.
+		return "/-/tree/"
+	case "gitea", "forgejo":
+		// Forgejo is a Gitea fork and kept the URL scheme.
+		return "/src/commit/"
+	case "local":
+		// A checkout with no hosting behind it. The hash is still worth showing
+		// — it identifies the build — but there is nowhere to send a reader, and
+		// a link to nowhere is worse than plain text.
+		return ""
+	default:
+		// An unknown forge reaches here only if config validation was bypassed
+		// (a hand-edited build.json). Refusing to guess is the same answer as
+		// "local", for the same reason.
+		return ""
+	}
 }
 
 // BuiltOn renders BuiltAt as prose for the release-notes modal — "July 22nd,

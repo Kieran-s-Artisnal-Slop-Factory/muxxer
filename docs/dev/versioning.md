@@ -154,14 +154,41 @@ tooltip; the badge itself stays short.
 | version | a `VERSION` file in the app's source root | optional; shown **verbatim** (write `v1.4.0` if you want the `v`) |
 | repo | `git -C <app source> remote get-url origin` | normalised to an https URL with any credentials stripped; `scp`-style and `ssh://` remotes are rewritten. This is what turns the commit into a link |
 | repo (fallback) | a `REPO` file in the app's source root | same reason `COMMIT` exists — nothing writes one today, see Docker below |
+| forge | the app's `forge` key in `apps.json` | decides the URL shape; copied into `build.json` at build time, not sniffed from the hostname |
 
-`repo` exists only to build `<repo>/tree/<full hash>`, which is the GitHub and
-GitLab form (`internal/version/version.go:189-206`). It is **not** universal —
-Gitea and Forgejo serve a commit at `/src/commit/<hash>` — so a self-hosted
-forge gets a link that lands on its own 404. That is a known limit, not an
-oversight: the fix when it matters is a per-host URL template. A remote this
-cannot make a browsable https URL out of yields no `repo` at all, and the hash
-is then shown as plain text rather than as a link that goes nowhere.
+`repo` and `forge` together build the commit link. A remote this cannot make a
+browsable https URL out of yields no `repo` at all, and the hash is then shown
+as plain text rather than as a link that goes nowhere.
+
+### The `forge` key
+
+The URL that shows one commit is not the same on every host, and the hostname
+cannot be used to work out which one you are on — a self-hosted Forgejo at
+`git.example.com` looks like anything else at that address. So it is declared:
+
+```json
+{ "name": "notes", "source": "../notes", "forge": "gitea" }
+```
+
+| `forge` | Commit URL | Notes |
+|---|---|---|
+| omitted, or `github` | `<repo>/tree/<hash>` | the default, and what every app here uses |
+| `gitlab` | `<repo>/-/tree/<hash>` | the `/-/` separator is required for a project under a subgroup |
+| `gitea` | `<repo>/src/commit/<hash>` | |
+| `forgejo` | `<repo>/src/commit/<hash>` | a Gitea fork; same scheme |
+| `local` | none — the hash renders as plain text | a checkout with no hosting behind it |
+
+Anything else is a **config error naming the accepted values**, not a fallback
+to a guess: a wrong URL shape 404s on a host the reader has no reason to doubt,
+and failing at load is cheaper than failing in someone's browser
+(`internal/config/config.go`, `Validate`).
+
+The gateway's own repository has the same question, and the same answer in a
+different place — `site.forge`, because muxxerr is not an app:
+
+```json
+{ "site": { "forge": "gitea" }, "apps": [] }
+```
 
 So, to **add a version** to an app, put a `VERSION` file in that app's repository
 root:

@@ -1,7 +1,39 @@
-# 0.2.0 (Unreleased)
+# 0.2.0 August 13th 2026
 
 ## Features
 
+- **A `framework` key, and a builder per framework.** The static kind built
+  Astro or nothing at all, and which one you got was decided by whether the
+  directory had a `package.json` — so pointing `source` at a SvelteKit app ran
+  `npx astro build` in it. Frontends are now built by a builder chosen from the
+  app's `framework`: `astro`, `sveltekit`, or `none` (a directory copied
+  verbatim). Omitting the key detects exactly as before, so no existing
+  `apps.json` changes behaviour, and the four shipped apps rebuild
+  byte-identically. It is orthogonal to `kind` — a SvelteKit frontend with a Go
+  sync backend is a legal combination. Implements
+  [static-kind-expansion.md](docs/improvements/static-kind-expansion.md), which
+  now records what the plan got wrong.
+- **The build checks what a framework can get wrong.** Four post-conditions, two
+  universal and two per framework: an `index.html` **at the dist root** (the old
+  check accepted one at any depth, and the gateway serves the shell from the
+  root and nowhere else); no route emitted as a bare `.html` file at any depth,
+  because `http.FileServer` does not try that extension and every inner route
+  would 404; no precompressed siblings, which nothing serves; and, for
+  SvelteKit, an absolute sentinel URL in every page. All four were verified
+  against a real SvelteKit build rather than only unit tests.
+- **A new command, `muxaddapp`.** Asks the questions in
+  [adding-an-app.md](docs/dev/adding-an-app.md) one at a time and prints the
+  `apps.json` block plus the git commands; `--web` is the same multi-step form
+  in a browser, one embedded page with no build step and no external requests.
+  It writes nothing and runs no git command, deliberately —
+  [muxaddapp.md](docs/improvements/muxaddapp.md).
+- **A `forge` key.** The URL that shows a commit differs per host, and a
+  hostname cannot reveal which software is behind it, so the release-notes chip
+  linked every commit as though it were GitHub. `forge` accepts `github` (the
+  default), `gitlab`, `gitea`, `forgejo` and `local` — the last showing the hash
+  without linking it — and an unknown value is a config error naming the
+  accepted ones rather than a guess. `site.forge` does the same for muxxerr's
+  own repository.
 - **The gateway has its own version in the footer, and its own release notes.**
   Every page now ends with `Muxxerr — v0.2.0`, where the version opens the same
   release-notes modal the app cards use, rendered from this file. `muxbuild`
@@ -45,6 +77,18 @@
   with its own `reader-template/` submodule missing — which builds, serves and
   works right up to the moment somebody exports a course. The fallback now
   clones `--recurse-submodules --shallow-submodules`.
+- **Building with a config outside the repository deleted the gateway's release
+  notes.** `muxbuild` renders muxxerr's own `CHANGELOG.md` from the directory
+  `apps.json` was loaded from — usually the repository root, but `-config` exists
+  precisely so it need not be. Pointed elsewhere, it found no `CHANGELOG.md`,
+  removed the previously rendered one as stale, and the footer's version quietly
+  stopped opening anything. The removal is still correct; it now says so in the
+  build log, naming the directory it looked in.
+- **`findToolchain` demanded Node for apps that never run it.** The requirement
+  came from "this app has a frontend directory", so a folder of hand-written
+  HTML — which shells out to nothing — refused to build on a machine without
+  npm, with a message about building frontends. Builders now declare the tools
+  they exec, and a plan of only `none` apps resolves none.
 - **An app's logs outlived the app.** `ForgetLogs` existed, said in its own doc
   comment that nothing called it, and nothing did — so removing an app stopped
   its child and left the log tail in memory. Adding the app again opened its log

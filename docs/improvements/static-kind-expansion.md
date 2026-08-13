@@ -1,6 +1,42 @@
 # Expanding the static kind: a `framework` key
 
-**Status:** plan, not shipped. Nothing described here exists in the code yet.
+**Status: implemented.** All five stages below have shipped. What follows is kept
+as the reasoning — the two axes, the per-framework contracts, the rejected
+alternatives — because that is the part a reader needs and the part a diff does
+not carry. Where the implementation departed from the plan, or found the plan
+wrong, it says so inline under **As built**.
+
+**As built, in one paragraph.** `framework` is a key on the app
+([config.go](../../internal/config/config.go), `Framework`), validated at load
+against `astro`, `sveltekit` and `none`, and resolved during muxbuild's planning
+loop so a `git+` source is detected after it is fetched rather than before.
+Builders live in `cmd/muxbuild` (`builder.go` plus one file each) behind a
+three-method interface, `findToolchain` asks them what to resolve rather than
+assuming Node, and the checks run universal-first. The four shipped apps declare
+`"framework": "astro"` and rebuild byte-identically. Verified against a real
+SvelteKit project rather than only unit tests: both failure modes below —
+`trailingSlash` and `paths.relative` — were reproduced and each is now caught.
+
+**Two things the plan got wrong, found by building it:**
+
+- **The per-page sentinel check as specified does not work.** "The sentinel
+  appears in every HTML file" passes a `relative: true` build, because such a
+  build emits `assets: "/__MUX__"` into every page — once, in a property no URL
+  resolves against, while every asset href is `../_app/…`. The check now looks
+  for a quoted URL *beginning* with the sentinel (`"/__MUX__/`), which is the
+  thing that is actually absent. This is the check the plan called the
+  highest-value addition, and the naive form of it would have signed off exactly
+  the build it exists to reject.
+- **`.gz`/`.br` are not a rewriting hazard**, as the plan's own correction
+  already noted — `http.FileServer` never serves a sibling. The check ships
+  anyway, for the honest reason: precompressed output here is bytes nobody will
+  ever read, and an operator who turned it on deserves to be told.
+
+**Still outstanding:** `base_placeholder: ""` remains inexpressible
+(`applyDefaults` replaces it), so `framework: "none"` cannot yet mean "relative
+URLs, no rewriting" — the sentinel is not merely the recommendation for
+hand-written sites, it is the only option. Nothing in Vite, Eleventy or Next has
+been implemented; the section on them is analysis, not a promise.
 
 The `static` kind serves a prebuilt frontend from disk with the base path
 rewritten per tenant ([the-kinds-system.md](../dev/the-kinds-system.md)). It is

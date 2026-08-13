@@ -132,7 +132,19 @@ decides which version gets built:
 [docs/dev/app-sources.md](docs/dev/app-sources.md).
 
 Adding an app — including a static, backendless one — is
-[docs/dev/adding-an-app.md](docs/dev/adding-an-app.md).
+[docs/dev/adding-an-app.md](docs/dev/adding-an-app.md). There is a tool for it:
+
+```bash
+go run ./cmd/muxaddapp
+```
+
+It asks the questions and prints the `apps.json` block plus the git commands to
+run. `--web` is the same form in a browser. It writes nothing and runs no git
+command — the block is yours to paste and the commands are yours to read first.
+
+An app's frontend is built according to its `framework` key — `astro`,
+`sveltekit`, or `none` for a directory of files copied verbatim. Omitting it
+detects, which is what muxbuild always did.
 
 ## Compatibility with unmodified apps
 

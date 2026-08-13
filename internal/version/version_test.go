@@ -112,6 +112,16 @@ func TestCommitURL(t *testing.T) {
 		{"no commit", AppBuild{Repo: "https://github.com/o/r"}, ""},
 		{"unnormalised ssh remote is not a link", AppBuild{Repo: "git@github.com:o/r.git", CommitFull: "abc"}, ""},
 		{"file url is not a link", AppBuild{Repo: "file:///srv/r", CommitFull: "abc"}, ""},
+
+		// Per-forge URL shapes. Getting one wrong 404s on a host the reader has
+		// no reason to doubt, which is why each is pinned rather than assumed.
+		{"github, named", AppBuild{Repo: "https://github.com/o/r", CommitFull: "abc", Forge: "github"}, "https://github.com/o/r/tree/abc"},
+		{"gitlab keeps its /-/ separator", AppBuild{Repo: "https://gitlab.com/g/s/r", CommitFull: "abc", Forge: "gitlab"}, "https://gitlab.com/g/s/r/-/tree/abc"},
+		{"gitea", AppBuild{Repo: "https://git.example.com/o/r", CommitFull: "abc", Forge: "gitea"}, "https://git.example.com/o/r/src/commit/abc"},
+		{"forgejo matches gitea", AppBuild{Repo: "https://code.example.com/o/r", CommitFull: "abc", Forge: "forgejo"}, "https://code.example.com/o/r/src/commit/abc"},
+		{"case is not significant", AppBuild{Repo: "https://gitlab.com/o/r", CommitFull: "abc", Forge: "GitLab"}, "https://gitlab.com/o/r/-/tree/abc"},
+		{"local never links", AppBuild{Repo: "https://example.com/o/r", CommitFull: "abc", Forge: "local"}, ""},
+		{"an unknown forge refuses to guess", AppBuild{Repo: "https://example.com/o/r", CommitFull: "abc", Forge: "sourcehut"}, ""},
 	}
 	for _, c := range cases {
 		if got := c.b.CommitURL(); got != c.want {

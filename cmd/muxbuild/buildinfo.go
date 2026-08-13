@@ -176,6 +176,10 @@ func runGit(ctx context.Context, dir string, args ...string) (string, bool) {
 // loss and a failed build is not.
 func (t *task) writeBuildInfo(ctx context.Context) {
 	t.buildInfo = captureAppBuild(ctx, t.cfg.SourceDir(t.app))
+	// The forge is declared, not discovered: nothing about a remote's hostname
+	// says which software is behind it. It is carried into build.json so the
+	// gateway can shape the commit link without reading apps.json for it.
+	t.buildInfo.Forge = string(t.app.Forge)
 	if err := os.MkdirAll(t.cfg.AppRuntimeDir(t.app), 0o755); err != nil {
 		fmt.Fprintf(t.out, "# build.json: could not create runtime dir: %v\n", err)
 		return
@@ -232,8 +236,17 @@ func renderChangelogTo(src, outDir, out string) (int, error) {
 // writeGatewayInfo records muxxerr's own build metadata and release notes, the
 // same way every app gets them.
 //
-// It reads the directory apps.json was loaded from, which is the gateway's own
-// repository root, and writes runtime/gateway.json plus runtime/changelog.html.
+// It reads the directory apps.json was loaded from and writes
+// runtime/gateway.json plus runtime/changelog.html.
+//
+// **That directory is usually the gateway's repository root, and is not
+// guaranteed to be.** `-config` exists precisely so apps.json can live
+// somewhere else, and when it does there is no CHANGELOG.md beside it — so the
+// footer's version becomes plain text with nothing to open, and a previously
+// rendered changelog is removed as stale. That is the correct outcome for a
+// config that genuinely has no release notes, and a baffling one if you did not
+// expect it, so it says so in the build log rather than happening quietly.
+//
 // Two things it deliberately does NOT do:
 //
 //   - It does not record a version. The gateway's version is the string embedded
@@ -248,6 +261,7 @@ func renderChangelogTo(src, outDir, out string) (int, error) {
 func writeGatewayInfo(ctx context.Context, cfg *config.Config) {
 	b := captureAppBuild(ctx, cfg.Dir)
 	b.Version = "" // see above: the embedded VERSION is the only source
+	b.Forge = string(cfg.Site.Forge)
 	if err := os.MkdirAll(filepath.Dir(cfg.GatewayBuildPath()), 0o755); err != nil {
 		slog.Warn("gateway build info", "error", err)
 		return
@@ -256,7 +270,11 @@ func writeGatewayInfo(ctx context.Context, cfg *config.Config) {
 		slog.Warn("gateway build info", "error", err)
 		return
 	}
-	if _, err := renderChangelogTo(cfg.Dir, filepath.Dir(cfg.GatewayChangelogPath()), cfg.GatewayChangelogPath()); err != nil {
+	n, err := renderChangelogTo(cfg.Dir, filepath.Dir(cfg.GatewayChangelogPath()), cfg.GatewayChangelogPath())
+	if err != nil {
 		slog.Warn("gateway changelog", "error", err)
+	} else if n == 0 {
+		slog.Info("no CHANGELOG.md beside apps.json; the footer version will not open release notes",
+			"looked_in", cfg.Dir)
 	}
 }
