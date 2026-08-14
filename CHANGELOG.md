@@ -59,6 +59,7 @@
   child process, no database, one login and one per-user URL each. Both are
   Astro projects at their repository *root* rather than in a `frontend/`
   subdirectory, so both set `"frontend_dir": "."`.
+- **Updated app versions**: Bumped Workoutt and Readerr to v0.2.0
 
 ## Bug Fixes
 
