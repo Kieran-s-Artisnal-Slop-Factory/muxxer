@@ -357,18 +357,78 @@
 	{{/* ---------------------------------------------------------------- */}}
 
 	{{if .Apps}}
-		<section class="card" aria-labelledby="apps-heading">
+		{{/*
+			Configured apps, with an update check. The check runs `git fetch` in
+			each app's checkout and compares HEAD to the upstream branch; it moves
+			nothing. A row reads "up to date", "N commits behind" with a Review
+			button (the commits and the new CHANGELOG.md entries, in the same
+			dialog as release notes), or "could not check" with the reason — no
+			git, not a checkout, no remote, offline — because a bare "unknown"
+			helps nobody. Results are in memory and dated, so a stale check says so.
+		*/}}
+		<section class="card" aria-labelledby="apps-heading" id="apps">
 			<div class="card__head">
 				<h2 id="apps-heading">Configured apps</h2>
+				<form class="inline" method="post" action="/admin/apps/check">
+					{{.Page.CSRFField}}
+					<button class="btn btn--sm" type="submit">Check for updates</button>
+				</form>
+			</div>
+			<div class="table-wrap">
+				<table class="table">
+					<caption class="sr-only">Configured apps and whether a newer version is available upstream</caption>
+					<thead>
+						<tr>
+							<th scope="col">App</th>
+							<th scope="col">Updates</th>
+							<th scope="col"><span class="sr-only">Details</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						{{range .Apps}}
+							<tr>
+								<td data-label="App"><code>{{.Name}}</code> <span class="muted">{{.Title}}</span></td>
+								<td data-label="Updates">
+									{{with .Update}}
+										{{if not .Checked}}
+											<span class="muted">not checked yet</span>
+										{{else if eq .State "up-to-date"}}
+											<span class="status status--live"><span class="status__dot" aria-hidden="true"></span>Up to date</span>
+										{{else if eq .State "behind"}}
+											<span class="status status--warn"><span class="status__dot" aria-hidden="true"></span>{{.Summary}}</span>
+										{{else}}
+											<span class="status status--off"><span class="status__dot" aria-hidden="true"></span>Could not check</span>
+										{{end}}
+									{{end}}
+								</td>
+								<td data-label="Details">
+									{{with .Update}}
+										{{if .Checked}}
+											{{if eq .State "unknown"}}
+												<span class="muted update-reason">{{.Reason}}</span>
+											{{else}}
+												<span class="muted"><code>{{.Local}}</code> against <code>{{.Upstream}}</code>{{if ne .Local .Remote}} at <code>{{.Remote}}</code>{{end}}</span>
+											{{end}}
+											{{if .Review}}
+												<button type="button" class="link-quiet" data-open-dialog="update-{{.Review.ID}}" aria-haspopup="dialog">Review changes</button>
+											{{end}}
+										{{end}}
+									{{end}}
+								</td>
+							</tr>
+						{{end}}
+					</tbody>
+				</table>
 			</div>
 			<div class="card__body">
-				<ul class="chip-list">
-					{{range .Apps}}
-						<li class="chip"><code>{{.Name}}</code> <span class="muted">{{.Title}}</span></li>
-					{{end}}
-				</ul>
-				<p class="hint">From the config file. Changing this list needs a restart.</p>
+				<p class="hint">
+					From the config file; changing this list needs a restart.
+					{{if .UpdatesCheckedAt}}Last checked {{.UpdatesCheckedAt}}.{{else}}Checking fetches each app's origin and compares; it moves nothing.{{end}}
+					Applying an update is still a deliberate act: <code>git submodule update --remote apps/&lt;name&gt;</code>
+					(or a pull in a local checkout), then <code>muxbuild -only &lt;name&gt;</code> and a restart.
+				</p>
 			</div>
+			{{range .Apps}}{{with .Update.Review}}{{template "release-notes" .}}{{end}}{{end}}
 		</section>
 	{{end}}
 

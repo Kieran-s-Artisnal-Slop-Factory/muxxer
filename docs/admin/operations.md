@@ -252,9 +252,25 @@ sqlite3 snapshot.db "PRAGMA integrity_check;"   # must print: ok
 
 ## Routine maintenance
 
-- **Rebuild after updating an app**: `go run ./cmd/muxbuild -config apps.json
-  -only readerr`, then restart the gateway so running children are replaced with
-  the new binary. Children are not hot-swapped.
+- **Check for updates** from `/admin` → **Configured apps** → *Check for
+  updates*. For each app it runs `git fetch` in the app's checkout (the
+  submodule under `apps/`, a local path, or the build cache of a `git+` source)
+  and compares HEAD with the upstream branch — the tracking branch, else the
+  remote's default, else `main`/`master`; a `git+…#ref` source is compared with
+  that ref. The row then reads **Up to date**, **N commits behind** with a
+  *Review changes* button (the commits, and the entries in the upstream
+  `CHANGELOG.md` that are not in the local one, rendered in the same dialog as
+  release notes), or **Could not check** with the reason: no `git` on the
+  server, not a checkout, no `origin`, offline, or no upstream branch to compare
+  against. The check moves nothing — a fetch updates remote-tracking refs and
+  that is all — and its results live in memory, dated on the card, so a restart
+  forgets them and a stale check says when it ran. It is audited as
+  `apps.check`.
+- **Rebuild after updating an app**: apply the update deliberately —
+  `git submodule update --remote apps/<name>` for a submodule, a pull in a local
+  checkout, nothing for a `git+` source — then `go run ./cmd/muxbuild -config
+  apps.json -only readerr`, then restart the gateway so running children are
+  replaced with the new binary. Children are not hot-swapped.
 - **Watch the logs.** They are structured (`slog`), so grep by field. The ones
   worth alerting on: repeated instance start failures, guard blocks
   (`blocked guarded request`, with `user`/`app`/`path`/`reason` fields) which

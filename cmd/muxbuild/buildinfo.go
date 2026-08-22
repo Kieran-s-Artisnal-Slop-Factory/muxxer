@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"muxxerr/internal/config"
+	"muxxerr/internal/markdown"
 	"muxxerr/internal/version"
 )
 
@@ -230,7 +231,7 @@ func renderMarkdownTo(srcFile, outDir, out string) (int, error) {
 		_ = os.Remove(out)
 		return 0, nil
 	}
-	htmlOut := renderChangelogHTML(string(md))
+	htmlOut := markdown.Render(string(md))
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return 0, err
 	}

@@ -217,6 +217,18 @@ is  "a file that is not a snapshot is not served" "$(code -b j1.txt $B/admin/bac
 is  "removing the schedule" "$(curl -s -c j1.txt -b j1.txt -X POST $B/admin/backups/1/delete --data-urlencode "csrf_token=$(csrf j1.txt)" -o /dev/null -w '%{http_code}')" "303"
 hasnt "forgets the rule" "$(curl -s -b j1.txt $B/admin)" 'action="/admin/backups/1/run"'
 
+echo "── update check on the admin page ────────────────────────"
+ADM=$(curl -s -b j1.txt $B/admin)
+has "the apps card offers a check" "$ADM" 'action="/admin/apps/check"'
+has "and says nothing has been checked yet" "$ADM" 'not checked yet'
+is  "a user cannot run it" "$(code -b j2.txt -X POST $B/admin/apps/check --data-urlencode "csrf_token=$(csrf j2.txt)")" "403"
+is  "the admin can" "$(curl -s -c j1.txt -b j1.txt -X POST $B/admin/apps/check --data-urlencode "csrf_token=$(csrf j1.txt)" -o /dev/null -w '%{http_code}')" "303"
+ADM=$(curl -s -b j1.txt $B/admin)
+has "every app then has a verdict" "$ADM" 'Last checked'
+# Whether this box can reach GitHub is not the suite's business; what is, is
+# that each row says one of the three things and never a blank.
+is  "no row is left without a status" "$(echo "$ADM" | grep -c 'Up to date\|commits* behind\|Could not check')" "4"
+
 echo
 echo "══════════════════════════════════════════════════════════"
 printf "  %d passed, %d failed\n" "$pass" "$fail"

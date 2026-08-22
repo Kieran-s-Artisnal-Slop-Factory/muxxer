@@ -96,7 +96,7 @@ iterating. `PORT` overrides the configured listen port, for containers.
 | `/tools/sql` | run statements against a live database (opt-in) |
 | `/tools/addapp/` | the `muxaddapp` form — describe an app, get its `apps.json` block (admins only) |
 | `/apps/<app>/export` | a consistent snapshot of your own database |
-| `/admin` | user management, exports, backup schedules, audit log (admins only) |
+| `/admin` | user management, exports, backup schedules, update check, audit log (admins only) |
 | `/admin/backups` | every snapshot the backup schedules have kept, with downloads (admins only) |
 | `/<username>/<app>/` | one user's instance of one app |
 | `/<username>/<app>/sync/pull` | that instance's backend, proxied |
@@ -285,7 +285,7 @@ the gateway leaves everyone on the previous stylesheet until their cache expires
 
 ```bash
 go test ./...      # packages: auth, store, supervisor, web
-bash test/api.sh   # 119 HTTP assertions against a running gateway
+bash test/api.sh   # 125 HTTP assertions against a running gateway
 python test/forms.py  # 37 assertions that submit the real rendered forms
 ```
 

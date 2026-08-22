@@ -1255,6 +1255,11 @@ a.build-chip:focus-visible {
 	color: var(--accent);
 }
 
+/* Update-check pills on the admin page, beside the existing live/sleeping pair. */
+.status--warn .status__dot { background: var(--warn, #b7791f); }
+.status--off .status__dot { background: var(--danger); }
+.update-reason { display: inline-block; max-width: 36rem; }
+
 /* The add-a-schedule form on the admin page: three short fields and a button
    on one line where there is room, stacked where there is not. */
 .backup-form {

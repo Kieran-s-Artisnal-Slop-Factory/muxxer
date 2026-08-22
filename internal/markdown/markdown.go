@@ -1,5 +1,5 @@
-// Rendering an app's CHANGELOG.md — and, since the About modal, its README.md —
-// into HTML at build time.
+// Package markdown renders an app's CHANGELOG.md and README.md — and, for the
+// update check, a changelog fetched from an app's remote — into HTML.
 //
 // The result is injected verbatim into the muxxerr dashboard — the gateway's
 // own trusted page — so the one non-negotiable requirement is that a hostile or
@@ -17,7 +17,7 @@
 // nothing useful here, and a remote one would be an external request from the
 // gateway's own page), and HTML comments, which are dropped rather than shown
 // escaped — a README's "<!-- badges -->" is not something to read.
-package main
+package markdown
 
 import (
 	"fmt"
@@ -68,8 +68,8 @@ func isRule(line string) bool {
 	return true
 }
 
-// renderChangelogHTML converts CHANGELOG markdown to a safe HTML fragment.
-func renderChangelogHTML(src string) string {
+// Render converts markdown to a safe HTML fragment.
+func Render(src string) string {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	src = strings.ReplaceAll(src, "\r", "\n")
 	// Comments go before anything else looks at the text, because one can span

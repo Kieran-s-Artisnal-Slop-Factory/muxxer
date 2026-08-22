@@ -7,7 +7,7 @@ They are separate on purpose, because they fail in different ways.
 
 ## `api.sh` — the HTTP contract
 
-119 assertions driving the gateway with curl: sign-up and admin bootstrap,
+125 assertions driving the gateway with curl: sign-up and admin bootstrap,
 provisioning, base rewriting, the account guard, sync through both the prefixed
 path and the Referer shim, tenant isolation in all three directions, the
 navigation-vs-fetch auth challenge, deep-link login redirects, the SSRF guard,

@@ -83,6 +83,7 @@ func Routes(s *Server, gw *gateway.Gateway, cfg *config.Config) http.Handler {
 	mux.HandleFunc("GET /admin/instances/{user}/{app}/export", s.HandleAdminExport)
 	mux.HandleFunc("GET /admin/instances/{user}/{app}/logs", s.HandleLogs)
 	mux.HandleFunc("POST /admin/settings/signups", s.HandleAdminSignups)
+	mux.HandleFunc("POST /admin/apps/check", s.HandleAdminCheckUpdates)
 	// Scheduled backups. Same shape as the user actions: one URL per verb, the
 	// id in the path, and the only GETs are a listing and a download.
 	mux.HandleFunc("GET /admin/backups", s.HandleAdminBackups)

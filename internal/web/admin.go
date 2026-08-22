@@ -59,6 +59,8 @@ type adminAudit struct {
 type adminApp struct {
 	Name  string
 	Title string
+	// Update is the app's standing against its upstream, from the last check.
+	Update adminUpdate
 }
 
 type adminView struct {
@@ -70,6 +72,8 @@ type adminView struct {
 	Apps           []adminApp
 	// Backups is the schedule card; see backups.go.
 	Backups adminBackupsView
+	// UpdatesCheckedAt is when "Check for updates" last ran; "" if never.
+	UpdatesCheckedAt string
 }
 
 func (s *Server) HandleAdmin(w http.ResponseWriter, r *http.Request) {
@@ -131,8 +135,10 @@ func (s *Server) HandleAdmin(w http.ResponseWriter, r *http.Request) {
 		return v.Running[i].App < v.Running[j].App
 	})
 	for i := range s.cfg.Apps {
-		v.Apps = append(v.Apps, adminApp{Name: s.cfg.Apps[i].Name, Title: s.cfg.Apps[i].Title})
+		a := &s.cfg.Apps[i]
+		v.Apps = append(v.Apps, adminApp{Name: a.Name, Title: a.Title, Update: s.updateFor(a.Name, a.Title)})
 	}
+	v.UpdatesCheckedAt = s.updatesCheckedAt()
 	if b, err := s.backupsView(ctx, false); err == nil {
 		v.Backups = b
 	} else {

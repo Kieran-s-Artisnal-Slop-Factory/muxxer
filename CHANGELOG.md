@@ -39,6 +39,24 @@
   resolves to nothing here, and a remote one would be an external request from
   the gateway's own page — a badge `[![ci](img)](href)` collapses to a plain
   link), and HTML comments are dropped rather than shown escaped.
+- **An update check for the apps.** `/admin` → **Configured apps** is now a
+  table with a **Check for updates** button. For each app it runs `git fetch` in
+  the app's checkout — the submodule, a local path, or the build cache of a
+  `git+` source — and compares HEAD with the upstream branch (the tracking
+  branch, else the remote's default, else `main`/`master`; a pinned `git+…#ref`
+  is compared with that ref). A row then says **Up to date**, **N commits
+  behind** with a **Review changes** button, or **Could not check** with the
+  reason — no `git`, not a checkout, no `origin`, offline, no upstream branch —
+  because a bare "unknown" helps nobody. Review opens the commits and the
+  entries in the upstream `CHANGELOG.md` that are not in the local one, pulled
+  out of the fetched objects (`git show <upstream>:CHANGELOG.md`) and rendered
+  through the same escaping converter as every other app text, so nothing has
+  to be updated to read what an update would bring; when the two changelogs
+  cannot be lined up, the whole upstream file is shown and says so. The check
+  moves nothing, is audited as `apps.check`, and its results are in memory and
+  dated on the card. New package [internal/updates](internal/updates); the
+  markdown renderer moved from `cmd/muxbuild` to [internal/markdown](internal/markdown)
+  so the gateway can render a changelog it did not build.
 - **The `muxaddapp` form is in the gateway.** **Tools → Create app manifest**, at
   `/tools/addapp/`, for administrators: the same multi-step page
   `muxaddapp --web` serves, with a link back to the dashboard. The model and

@@ -77,7 +77,9 @@ type Server struct {
 	sup      *supervisor.Supervisor
 	exporter Exporter
 	// backups is the scheduler the admin pages drive; see SetBackups.
-	backups     *backup.Service
+	backups *backup.Service
+	// updates is the last "check for updates" result; see updates.go.
+	updates     updateState
 	tmpl        map[string]*template.Template
 	siteName    string
 	resetTokens *resetTokenStore
