@@ -6,6 +6,11 @@
 
   Nothing here writes anything. The Result tab shows the block to paste and the
   commands to run, and that is the whole output of this program.
+
+  The same file is served by `muxaddapp --web` at / and by the gateway at
+  /tools/addapp/, which is why the one fetch below uses a relative URL and why
+  the ADDAPP_BACK marker exists: the gateway fills it with a link to its
+  dashboard, the standalone tool leaves it empty.
 -->
 <html lang="en">
 <head>
@@ -75,12 +80,16 @@
   dl.summary dt { color: var(--muted); font-size: 14px; }
   dl.summary dd { margin: 0; font-family: var(--mono); font-size: 13px; word-break: break-all; }
   .hint { color: var(--muted); font-size: 13px; }
+  .back { margin: 0 0 10px; font-size: 14px; }
+  .back a { color: var(--muted); text-decoration: none; }
+  .back a:hover { color: var(--text); text-decoration: underline; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <header>
   <div class="wrap">
+    <!--ADDAPP_BACK-->
     <h1>muxaddapp</h1>
     <p class="lede">
       Describes one app for <code>apps.json</code>. Nothing is written and no git
@@ -393,7 +402,7 @@
   }
 
   function render(tab) {
-    fetch("/api/render", {
+    fetch("api/render", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(draft())

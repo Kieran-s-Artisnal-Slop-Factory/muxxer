@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"muxxerr/internal/auth"
+	"muxxerr/internal/backup"
 	"muxxerr/internal/config"
 	"muxxerr/internal/gateway"
 	"muxxerr/internal/store"
@@ -124,6 +125,11 @@ func run() error {
 	// admin pages are what expose it; wiring it after construction keeps the
 	// two packages from importing each other.
 	srv.SetExporter(gw)
+	// Scheduled backups: the admin pages set the rules and can run one by
+	// hand; the service's own ticker does the rest. It lives here, with the
+	// other background work, so its lifetime is the process's.
+	backups := backup.New(cfg, st)
+	srv.SetBackups(backups)
 
 	handler := web.Routes(srv, gw, cfg)
 
@@ -131,6 +137,7 @@ func run() error {
 	defer stop()
 
 	startBackgroundWork(ctx, cfg, st, sup)
+	backups.Start(ctx)
 
 	httpSrv := &http.Server{
 		Addr:    cfg.Site.Addr,

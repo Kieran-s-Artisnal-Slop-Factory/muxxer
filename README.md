@@ -94,8 +94,10 @@ iterating. `PORT` overrides the configured listen port, for containers.
 | `/apps/<app>/logs` | the last 50 lines your instance wrote |
 | `/tools/sqlite` | browse a snapshot of a database, in your browser |
 | `/tools/sql` | run statements against a live database (opt-in) |
+| `/tools/addapp/` | the `muxaddapp` form — describe an app, get its `apps.json` block (admins only) |
 | `/apps/<app>/export` | a consistent snapshot of your own database |
-| `/admin` | user management, exports, audit log (admins only) |
+| `/admin` | user management, exports, backup schedules, audit log (admins only) |
+| `/admin/backups` | every snapshot the backup schedules have kept, with downloads (admins only) |
 | `/<username>/<app>/` | one user's instance of one app |
 | `/<username>/<app>/sync/pull` | that instance's backend, proxied |
 | `/<username>/<app>/manifest.webmanifest` | served **without** a session — see below |
@@ -139,8 +141,10 @@ go run ./cmd/muxaddapp
 ```
 
 It asks the questions and prints the `apps.json` block plus the git commands to
-run. `--web` is the same form in a browser. It writes nothing and runs no git
-command — the block is yours to paste and the commands are yours to read first.
+run. `--web` is the same form in a browser, and administrators find that same
+form under **Tools → Add an app** in the gateway itself, at `/tools/addapp/`. It
+writes nothing and runs no git command — the block is yours to paste and the
+commands are yours to read first.
 
 An app's frontend is built according to its `framework` key — `astro`,
 `sveltekit`, or `none` for a directory of files copied verbatim. Omitting it
@@ -221,10 +225,14 @@ full list, with severities and fixes, is in
 [docs/improvements/](docs/improvements/) — **read it before putting this on a
 network you do not control.**
 
-**Not a backup system.** `/backup` gives you a database file; nothing schedules
-it, rotates it, or takes it off the machine. See
-[docs/admin/operations.md](docs/admin/operations.md), which also explains why
-losing `data/pepper.key` means every account on the system is unrecoverable.
+**Not an off-site backup system.** An administrator can set up any number of
+backup schedules — every day keep three, every week keep two, every month keep
+one — and each takes a consistent `VACUUM INTO` snapshot of every sync instance's
+database into `data/backups/`, keeping its own copies and pruning only those.
+But the snapshots are on the same disk as the originals, and nothing here takes
+them off the machine. See [docs/admin/operations.md](docs/admin/operations.md),
+which also explains why losing `data/pepper.key` means every account on the
+system is unrecoverable.
 
 **Not true isolation inside a shared browser.** This is the one limitation of
 the `/<user>/<app>/` URL scheme worth understanding before you deploy it.
@@ -277,8 +285,8 @@ the gateway leaves everyone on the previous stylesheet until their cache expires
 
 ```bash
 go test ./...      # packages: auth, store, supervisor, web
-bash test/api.sh   # 90 HTTP assertions against a running gateway
-python test/forms.py  # 26 assertions that submit the real rendered forms
+bash test/api.sh   # 119 HTTP assertions against a running gateway
+python test/forms.py  # 37 assertions that submit the real rendered forms
 ```
 
 The last one exists because the first two were green while every button in the

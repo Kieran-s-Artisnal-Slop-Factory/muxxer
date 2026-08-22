@@ -111,6 +111,10 @@ database takes on the server, along with these links:
 - **Release notes** — what changed in the version of that app you are running,
   in a pop-up. Only appears for apps that ship one, and it names the date the
   version was built and links to the exact code it was built from.
+- **About** — the app's own README, in the same kind of pop-up: what it is and
+  how it works, in its author's words. It is also offered on the apps in
+  "Available to add", so you can read about one before adding it. Only for apps
+  that ship a README.
 
 Each card also carries a small version badge, and says **Running** or
 **Sleeping** — see the last point above about the first click being slow.

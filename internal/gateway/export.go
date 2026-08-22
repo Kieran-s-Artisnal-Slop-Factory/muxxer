@@ -13,12 +13,11 @@
 // the database as of one transaction, without blocking writers, and it works
 // whether or not the instance is currently running. That is the correct
 // primitive for "give this user a copy of their data", so that is what this
-// uses.
+// uses — through internal/backup.VacuumInto, which the scheduled backups share,
+// so there is one way to copy a database here and it is this one.
 package gateway
 
 import (
-	"context"
-	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
@@ -26,9 +25,8 @@ import (
 	"strings"
 	"time"
 
+	"muxxerr/internal/backup"
 	"muxxerr/internal/config"
-
-	_ "modernc.org/sqlite"
 )
 
 // ExportDB streams a consistent snapshot of one instance's database.
@@ -62,7 +60,7 @@ func (g *Gateway) ExportDB(w http.ResponseWriter, r *http.Request, username stri
 	defer os.RemoveAll(tmpDir)
 	snapshot := filepath.Join(tmpDir, app.Name+".db")
 
-	if err := vacuumInto(r.Context(), src, snapshot); err != nil {
+	if err := backup.VacuumInto(r.Context(), src, snapshot); err != nil {
 		writeGatewayError(w, r, http.StatusInternalServerError, "Could not read the database: "+err.Error())
 		return
 	}
@@ -93,26 +91,6 @@ func (g *Gateway) ExportDB(w http.ResponseWriter, r *http.Request, username stri
 	// than letting it stitch two snapshots together — the very splice this
 	// endpoint exists to avoid.
 	http.ServeContent(w, r, name, fi.ModTime(), f)
-}
-
-// vacuumInto writes a consistent copy of src to dst. dst must not exist.
-func vacuumInto(ctx context.Context, src, dst string) error {
-	// Open read-only so an export can never be the thing that corrupts the
-	// database it is trying to preserve. The instance's own process may well
-	// have it open for writing at the same time; WAL mode makes that fine.
-	db, err := sql.Open("sqlite", "file:"+src+"?mode=ro&_pragma=busy_timeout(10000)")
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, dst); err != nil {
-		return fmt.Errorf("vacuum into: %w", err)
-	}
-	return nil
 }
 
 // sanitiseFilename keeps a Content-Disposition filename to characters that

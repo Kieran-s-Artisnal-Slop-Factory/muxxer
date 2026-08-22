@@ -1255,6 +1255,18 @@ a.build-chip:focus-visible {
 	color: var(--accent);
 }
 
+/* The add-a-schedule form on the admin page: three short fields and a button
+   on one line where there is room, stacked where there is not. */
+.backup-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--s-3);
+}
+
+.backup-form .field { flex: 1 1 10rem; }
+.backup-form .actions { flex: 0 0 auto; }
+
 .setting {
 	display: flex;
 	align-items: center;

@@ -1,4 +1,19 @@
-- [ ] Admin tweaks
+- [x] V0.3.0
+  - [x] Admin tweaks
+    - [x] Backups
+      - [x] For sync services I want the ability to setup backups
+        - [x] Backups are set in admin panel and can have an arbitrary number of them 
+        - [x] I should be able to set
+          - [x] Frequency; How often to backup
+          - [x] Persistence; How many instances to store (e.g. 3 means store last 3 snapshots)
+        - [x] Backups should have **independent time tracking**
+          - [x] For example, I set a 1 month backup (storing last 1 snapshot), 1 week backup (storing last 2 backups) and daily backup (storing last 3 backups)
+            - [x] When I look at my backups I should see 1 monthly file, 2 weekly, and 3 daily. The weekly setting should not clobber the monthly, and the daily should not clobber the weekly or monthly. 
+    - [x] Your Apps page
+      - [x] Add an `about` which displays the projects `README.md` if available in the same modal that renders the markdown to HTML
+        - [x] Should be available both in the `Available to Add` section and in the `installed` section
+    - [x] Tools
+      - [x] Add the `muxaddapp` web tool to the tools list in the main app
 
 
 Ensure for each change:

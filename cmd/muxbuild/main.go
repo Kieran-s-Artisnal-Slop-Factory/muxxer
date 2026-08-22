@@ -1,8 +1,9 @@
 // muxbuild turns the apps declared in apps.json into the artifacts the gateway
 // serves out of runtime/: a built frontend whose internal URLs carry the
 // /__MUX__ sentinel, a compiled Go backend for each app of kind sync (a static
-// app has neither process nor binary), and the build.json + changelog.html pair
-// that puts a version badge and release notes on the dashboard. muxxerr's own
+// app has neither process nor binary), and the build.json + changelog.html +
+// readme.html set that puts a version badge, release notes and an About page on
+// the dashboard. muxxerr's own
 // two — runtime/gateway.json and runtime/changelog.html — are written on every
 // run as well; see writeGatewayInfo in buildinfo.go.
 //
@@ -272,6 +273,7 @@ type task struct {
 	dist         distStats
 	buildInfo    version.AppBuild
 	hasChangelog bool
+	hasReadme    bool
 	elapsed      time.Duration
 	err          error
 }
@@ -293,7 +295,7 @@ func (t *task) build(ctx context.Context, tc *toolchain) {
 	// Reached only on success (both steps above return early on error), so the
 	// metadata we write always describes artifacts that were actually produced.
 	t.writeBuildInfo(ctx)
-	t.writeChangelog()
+	t.writeNotes()
 }
 
 // buildBackend compiles the app's Go module to <runtime>/apps/<name>/<name>.

@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"muxxerr/internal/addapp"
 	"muxxerr/internal/config"
 )
 
@@ -41,7 +42,7 @@ func runCLI(stdin io.Reader, stdout io.Writer) error {
 	}
 
 	a := &asker{in: bufio.NewScanner(stdin), out: stdout}
-	d := NewDraft()
+	d := addapp.NewDraft()
 
 	fmt.Fprint(stdout, banner)
 
@@ -56,17 +57,17 @@ func runCLI(stdin io.Reader, stdout io.Writer) error {
 
 	// ---- where the code comes from
 	a.section("Where the code comes from")
-	d.SourceKind = SourceKind(a.choose("Source", string(SourceSubmodule),
+	d.SourceKind = addapp.SourceKind(a.choose("Source", string(addapp.SourceSubmodule),
 		[]string{"submodule", "local", "remote"},
 		"submodule pins an exact commit (recommended); local is a path you are editing; remote is a git+ URL fetched at build time"))
 	switch d.SourceKind {
-	case SourceSubmodule:
+	case addapp.SourceSubmodule:
 		d.RepoURL = a.ask("Repository URL", "", "cloned into apps/"+d.Name)
 		d.Branch = a.ask("Branch to track", d.Branch, "written into .gitmodules; without it `git submodule update --remote` has nothing to follow")
-	case SourceRemote:
+	case addapp.SourceRemote:
 		d.RepoURL = a.ask("Repository URL", "", "muxbuild clones this into runtime/sources/ on first build")
 		d.Ref = a.ask("Pin to a tag, branch or commit", "", "leave empty to track the default branch — two builds a week apart can then differ")
-	case SourceLocal:
+	case addapp.SourceLocal:
 		d.Source = a.ask("Path", "../"+d.Name, "relative to apps.json")
 	}
 
@@ -110,7 +111,7 @@ func runCLI(stdin io.Reader, stdout io.Writer) error {
 		}
 		for !a.eof && a.yesNo("Does an endpoint fetch a URL the caller supplies?", false,
 			"if so it can be pointed at your private network; the gateway can block that") {
-			g := GuardedRoute{Policy: "block-private"}
+			g := addapp.GuardedRoute{Policy: "block-private"}
 			g.Path = a.ask("  Path", "/title", "matched exactly against the instance-relative path")
 			g.Param = a.ask("  Query parameter holding the URL", "url", "")
 			g.Policy = a.choose("  Policy", "block-private", []string{"block-private", "allow"},
@@ -241,7 +242,7 @@ func (a *asker) yesNo(label string, def bool, why string) bool {
 // setField is the review loop's editor. It covers the fields worth correcting
 // rather than every field: anything not listed here is quicker to fix in the
 // printed block than through a second round of prompts.
-func setField(d *Draft, field string, a *asker) error {
+func setField(d *addapp.Draft, field string, a *asker) error {
 	switch strings.ToLower(strings.TrimSpace(field)) {
 	case "name":
 		d.Name = a.ask("Name", d.Name, "")
@@ -280,33 +281,16 @@ func setField(d *Draft, field string, a *asker) error {
 	return nil
 }
 
-func printSummary(w io.Writer, d *Draft) {
-	fmt.Fprintf(w, "\n  name             %s\n", d.Name)
-	fmt.Fprintf(w, "  title            %s\n", d.titleOrName())
-	fmt.Fprintf(w, "  description      %s\n", d.Description)
-	fmt.Fprintf(w, "  kind             %s\n", d.Kind)
-	fmt.Fprintf(w, "  framework        %s\n", orDetect(d.Framework))
-	fmt.Fprintf(w, "  forge            %s\n", orDefault(string(d.Forge), "github (default)"))
-	fmt.Fprintf(w, "  source           %s\n", d.SourcePath())
-	fmt.Fprintf(w, "  frontend_dir     %s\n", d.FrontendDir)
-	if d.Kind == config.KindSync {
-		fmt.Fprintf(w, "  backend_dir      %s\n", d.BackendDir)
-		fmt.Fprintf(w, "  api_prefixes     %s\n", strings.Join(d.APIPrefixes, ", "))
-		fmt.Fprintf(w, "  db_file          %s\n", d.dbFileOrDefault())
-		fmt.Fprintf(w, "  idle_timeout     %s\n", d.IdleTimeout)
-		fmt.Fprintf(w, "  always_on        %t\n", d.AlwaysOn)
-		if len(d.Env) > 0 {
-			fmt.Fprintf(w, "  env              %s\n", strings.Join(sortedEnvKeys(d.Env), ", "))
-		}
-		if len(d.Guarded) > 0 {
-			for _, g := range d.Guarded {
-				fmt.Fprintf(w, "  guarded route    %s?%s (%s)\n", g.Path, g.Param, g.Policy)
-			}
-		}
+// printSummary is the review table, the same rows the web form's Review tab
+// shows, so the two interfaces cannot disagree about what was entered.
+func printSummary(w io.Writer, d *addapp.Draft) {
+	fmt.Fprintln(w)
+	for _, p := range addapp.Summarise(d) {
+		fmt.Fprintf(w, "  %-16s %s\n", p.Key, p.Value)
 	}
 }
 
-func printResult(w io.Writer, d *Draft) error {
+func printResult(w io.Writer, d *addapp.Draft) error {
 	block, err := d.JSON()
 	if err != nil {
 		return err
@@ -345,18 +329,4 @@ func splitList(s string) []string {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return false }) // preserve input order
 	return out
-}
-
-func orDetect(f config.Framework) string {
-	if f == config.FrameworkDetect {
-		return "detect (package.json → astro, otherwise none)"
-	}
-	return string(f)
-}
-
-func orDefault(v, def string) string {
-	if strings.TrimSpace(v) == "" {
-		return def
-	}
-	return v
 }

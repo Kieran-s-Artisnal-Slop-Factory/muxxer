@@ -175,6 +175,48 @@ VER=$(curl -s $B/login | grep -oE '/_mux/static/[a-f0-9]+/mux.css' | head -1)
 has "stylesheet URL carries a version" "$VER" '/_mux/static/[a-f0-9]'
 has "versioned assets are immutable" "$(curl -s -D - -o /dev/null $B$VER | grep -i cache-control)" 'immutable'
 
+echo "── about modals (the app's README) ───────────────────────"
+# Same modal as the release notes, different document, its own id — an app with
+# both must not open one when the other is asked for.
+has "installed card offers About" "$DASH" 'data-open-dialog="about-readerr"'
+has "and renders the README modal" "$DASH" 'id="about-readerr"'
+has "the About modal is titled as such" "$DASH" 'Readerr &mdash; about'
+has "release notes keep their own id" "$DASH" 'data-open-dialog="notes-readerr"'
+AVAIL=$(curl -s -b j2.txt $B/)
+has "an app not yet added offers About too" "$AVAIL" 'data-open-dialog="about-workoutt"'
+
+echo "── the add-app tool, inside the gateway ──────────────────"
+is  "admin can open it" "$(code -b j1.txt $B/tools/addapp/)" "200"
+has "it is the muxaddapp form" "$(curl -s -b j1.txt $B/tools/addapp/)" 'id="tab-result"'
+has "with a way back" "$(curl -s -b j1.txt $B/tools/addapp/)" 'Back to Muxxerr'
+is  "bare path redirects to the slash form" "$(code -b j1.txt $B/tools/addapp)" "301"
+is  "a user cannot" "$(code -b j2.txt $B/tools/addapp/)" "403"
+is  "nor anonymously" "$(code $B/tools/addapp/)" "303"
+has "the render endpoint answers an admin" "$(curl -s -b j1.txt -X POST $B/tools/addapp/api/render -H 'Content-Type: application/json' -d '{"name":"notes","kind":"static","source_kind":"submodule","repo_url":"https://example.com/n.git","frontend_dir":"."}')" '"name\\": \\"notes\\"'
+is  "and refuses a user with JSON, not a redirect" "$(code -b j2.txt -X POST $B/tools/addapp/api/render -H 'Content-Type: application/json' -d '{}')" "403"
+has "the tools menu offers it to the admin" "$DASH" 'href="/tools/addapp/"'
+hasnt "but not to a user" "$AVAIL" 'href="/tools/addapp/"'
+
+echo "── scheduled backups ─────────────────────────────────────"
+is  "admin creates a schedule" "$(curl -s -c j1.txt -b j1.txt -X POST $B/admin/backups --data-urlencode "csrf_token=$(csrf j1.txt)" --data-urlencode 'label=Daily' --data-urlencode 'every=1d' --data-urlencode 'keep=2' -o /dev/null -w '%{http_code}')" "303"
+is  "a bad frequency is sent back to the card" "$(loc -c j1.txt -b j1.txt -X POST $B/admin/backups --data-urlencode "csrf_token=$(csrf j1.txt)" --data-urlencode 'label=Bad' --data-urlencode 'every=sometimes' --data-urlencode 'keep=2')" "$B/admin#backups"
+ADM=$(curl -s -b j1.txt $B/admin)
+has "the schedule is listed" "$ADM" 'every day'
+has "with a run-now control" "$ADM" 'action="/admin/backups/1/run"'
+hasnt "the rejected one is not" "$ADM" '>Bad<'
+is  "run now" "$(curl -s -c j1.txt -b j1.txt -X POST $B/admin/backups/1/run --data-urlencode "csrf_token=$(csrf j1.txt)" -o /dev/null -w '%{http_code}')" "303"
+LIST=$(curl -s -b j1.txt $B/admin/backups)
+has "the listing shows kieran's readerr snapshot" "$LIST" 'href="/admin/backups/1/kieran/readerr/'
+has "and alex's" "$LIST" 'href="/admin/backups/1/alex/readerr/'
+SNAP=$(echo "$LIST" | grep -oE '/admin/backups/1/alex/readerr/[0-9TZ-]+\.db' | head -1)
+curl -s -b j1.txt "$B$SNAP" -o snap.db
+is  "a snapshot downloads as a real sqlite file" "$(head -c 15 snap.db)" "SQLite format 3"
+is  "a user cannot see the backups" "$(code -b j2.txt $B/admin/backups)" "403"
+is  "nor download one" "$(code -b j2.txt $B$SNAP)" "403"
+is  "a file that is not a snapshot is not served" "$(code -b j1.txt $B/admin/backups/1/alex/readerr/readerr.db)" "404"
+is  "removing the schedule" "$(curl -s -c j1.txt -b j1.txt -X POST $B/admin/backups/1/delete --data-urlencode "csrf_token=$(csrf j1.txt)" -o /dev/null -w '%{http_code}')" "303"
+hasnt "forgets the rule" "$(curl -s -b j1.txt $B/admin)" 'action="/admin/backups/1/run"'
+
 echo
 echo "══════════════════════════════════════════════════════════"
 printf "  %d passed, %d failed\n" "$pass" "$fail"

@@ -67,6 +67,122 @@
 
 	{{/* ---------------------------------------------------------------- */}}
 
+	{{/*
+		Scheduled backups. Any number of rules, each with its own frequency,
+		its own retention and its own clock, so a daily rule keeping three can
+		never delete the one file a monthly rule keeps. Rows are schedules;
+		the files themselves are on /admin/backups, because a table of every
+		snapshot of every instance belongs on a page of its own.
+
+		Nothing on this card deletes a snapshot. Removing a schedule leaves
+		its directory where it is and says so.
+	*/}}
+	<section class="card" aria-labelledby="backups-heading" id="backups">
+		<div class="card__head">
+			<h2 id="backups-heading">Backups</h2>
+		</div>
+		{{with .Backups}}
+			{{if .Schedules}}
+				<div class="table-wrap">
+					<table class="table">
+						<caption class="sr-only">Backup schedules, what each has kept, and the actions available on each</caption>
+						<thead>
+							<tr>
+								<th scope="col">Schedule</th>
+								<th scope="col">Frequency</th>
+								<th scope="col">Keeps</th>
+								<th scope="col">Last run</th>
+								<th scope="col">Next run</th>
+								<th scope="col">Stored</th>
+								<th scope="col"><span class="sr-only">Actions</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							{{range $b := .Schedules}}
+								<tr>
+									<td data-label="Schedule"><span class="user-name">{{$b.Label}}</span></td>
+									<td data-label="Frequency">{{$b.Every}}</td>
+									<td data-label="Keeps" class="num">{{$b.Keep}}</td>
+									<td data-label="Last run" class="num">
+										{{if $b.LastRun}}{{$b.LastRun}}<br><span class="muted">{{$b.LastResult}}</span>{{else}}<span class="muted">never</span>{{end}}
+									</td>
+									<td data-label="Next run" class="num">{{$b.NextRun}}</td>
+									<td data-label="Stored" class="num">
+										{{if $b.Count}}{{$b.Count}} {{if eq $b.Count 1}}file{{else}}files{{end}}, {{$b.Size}}{{else}}<span class="muted">nothing yet</span>{{end}}
+									</td>
+									<td data-label="Actions">
+										<div class="row-actions">
+											<form class="inline" method="post" action="/admin/backups/{{$b.ID}}/run">
+												{{$.Page.CSRFField}}
+												<button class="btn btn--sm" type="submit">Run now<span class="sr-only"> {{$b.Label}}</span></button>
+											</form>
+											<form class="inline" method="post" action="/admin/backups/{{$b.ID}}/delete"
+												data-confirm="Remove the {{$b.Label}} schedule? Its snapshots stay on disk; only the rule goes.">
+												{{$.Page.CSRFField}}
+												<button class="btn btn--sm" type="submit">Remove<span class="sr-only"> {{$b.Label}}</span></button>
+											</form>
+										</div>
+									</td>
+								</tr>
+							{{end}}
+						</tbody>
+					</table>
+				</div>
+			{{end}}
+			<div class="card__body stack">
+				{{if .Schedules}}
+					<p>
+						<a class="link-quiet" href="/admin/backups">Browse and download snapshots &rarr;</a>
+					</p>
+				{{end}}
+				{{if .SyncApps}}
+					<form method="post" action="/admin/backups" class="backup-form">
+						{{$.Page.CSRFField}}
+						<div class="field">
+							<label for="backup-label">Name</label>
+							<input id="backup-label" name="label" type="text" maxlength="60" placeholder="Daily" required>
+						</div>
+						<div class="field">
+							<label for="backup-every">How often</label>
+							<input id="backup-every" name="every" type="text" list="backup-every-options" placeholder="1d" required
+								aria-describedby="backup-every-hint">
+							<datalist id="backup-every-options">
+								<option value="6h">every 6 hours</option>
+								<option value="12h">every 12 hours</option>
+								<option value="1d">every day</option>
+								<option value="1w">every week</option>
+								<option value="2w">every 2 weeks</option>
+								<option value="30d">every 30 days</option>
+							</datalist>
+						</div>
+						<div class="field">
+							<label for="backup-keep">Keep the last</label>
+							<input id="backup-keep" name="keep" type="number" min="1" max="365" value="3" required>
+						</div>
+						<div class="actions">
+							<button class="btn btn--primary" type="submit">Add schedule</button>
+						</div>
+					</form>
+					<p class="hint" id="backup-every-hint">
+						Frequency is a number and a unit: <code>30m</code>, <code>12h</code>, <code>1d</code>,
+						<code>2w</code>. Every run copies each user's database for every sync app with
+						<code>VACUUM INTO</code> &mdash; consistent whether or not the app is running &mdash;
+						and keeps only the newest <em>n</em> copies <strong>of its own</strong>; schedules
+						never prune each other's. Files land in <code>{{.Root}}</code>, which you should
+						copy somewhere else.
+					</p>
+				{{else}}
+					<p class="hint">
+						Every configured app is static and keeps its data in the browser, so there is
+						nothing on this server for a backup to contain.
+					</p>
+				{{end}}
+			</div>
+		{{end}}
+	</section>
+
+	{{/* ---------------------------------------------------------------- */}}
+
 	<section class="card" aria-labelledby="users-heading">
 		<div class="card__head">
 			<h2 id="users-heading">Accounts</h2>

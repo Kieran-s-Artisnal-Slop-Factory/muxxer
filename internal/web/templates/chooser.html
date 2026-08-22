@@ -98,6 +98,12 @@
 								the footer uses for the gateway.
 							*/}}
 							{{if .Notes}}<button type="button" class="link-quiet" data-open-dialog="notes-{{.Notes.ID}}" aria-haspopup="dialog">Release notes</button>{{end}}
+							{{/*
+								About: the app's README.md, rendered the same way and shown
+								in the same kind of dialog. Present only when the app ships
+								one.
+							*/}}
+							{{if .About}}<button type="button" class="link-quiet" data-open-dialog="about-{{.About.ID}}" aria-haspopup="dialog">About</button>{{end}}
 							{{if .ExportURL}}<a class="link-quiet" href="{{.ExportURL}}">Download data</a>{{end}}
 							<form class="inline" method="post" action="/apps/{{.Name}}/remove"
 								data-confirm="Hide {{.Title}} from your dashboard? Your data stays on the server and comes back if you add it again.">
@@ -106,6 +112,7 @@
 							</form>
 						</div>
 						{{with .Notes}}{{template "release-notes" .}}{{end}}
+						{{with .About}}{{template "release-notes" .}}{{end}}
 					</li>
 				{{end}}
 			</ul>
@@ -130,6 +137,11 @@
 						<div class="add-item__text">
 							<h3 class="add-item__title">{{.Title}}{{if .Build}} <span class="build-badge" title="{{.BuildTitle}}">{{.Build}}</span>{{end}}</h3>
 							<p class="add-item__desc">{{.Description}}</p>
+							{{/*
+								About before Release notes: for an app you do not have yet,
+								"what is it" comes before "what changed".
+							*/}}
+							{{if .About}}<button type="button" class="link-quiet add-item__notes" data-open-dialog="about-{{.About.ID}}" aria-haspopup="dialog">About</button>{{end}}
 							{{if .Notes}}<button type="button" class="link-quiet add-item__notes" data-open-dialog="notes-{{.Notes.ID}}" aria-haspopup="dialog">Release notes</button>{{end}}
 						</div>
 						<form method="post" action="/apps/{{.Name}}/install">
@@ -137,6 +149,7 @@
 							<button class="btn btn--sm" type="submit">Add<span class="sr-only"> {{.Title}}</span></button>
 						</form>
 						{{with .Notes}}{{template "release-notes" .}}{{end}}
+						{{with .About}}{{template "release-notes" .}}{{end}}
 					</li>
 				{{end}}
 			</ul>

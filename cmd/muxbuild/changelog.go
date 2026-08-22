@@ -1,4 +1,5 @@
-// Rendering an app's CHANGELOG.md into HTML at build time.
+// Rendering an app's CHANGELOG.md — and, since the About modal, its README.md —
+// into HTML at build time.
 //
 // The result is injected verbatim into the muxxerr dashboard — the gateway's
 // own trusted page — so the one non-negotiable requirement is that a hostile or
@@ -10,7 +11,12 @@
 // It is deliberately small — headings, lists, paragraphs, rules, fenced and
 // inline code, and inline bold/italic/links. "No fancy parsing": a changelog
 // that leans on nested lists or tables will render flat, and that is the app
-// author's call to keep it simple, per the feature's contract.
+// author's call to keep it simple, per the feature's contract. READMEs brought
+// two more things worth handling rather than mangling: images, which become
+// their alt text (a relative image path from an app repository resolves to
+// nothing useful here, and a remote one would be an external request from the
+// gateway's own page), and HTML comments, which are dropped rather than shown
+// escaped — a README's "<!-- badges -->" is not something to read.
 package main
 
 import (
@@ -27,8 +33,15 @@ var (
 	reOLItem   = regexp.MustCompile(`^\s*\d+[.)]\s+(.*)$`)
 	reCodeSpan = regexp.MustCompile("`([^`]+)`")
 	reLink     = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
-	reBold     = regexp.MustCompile(`\*\*([^*]+)\*\*`)
-	reItalic   = regexp.MustCompile(`\*([^*]+)\*`)
+	// reImage matches ![alt](src), with the alt allowed to be empty. It is
+	// applied before reLink so a badge — [![alt](img)](href) — collapses to an
+	// ordinary link whose text is the alt.
+	// The target is anything up to the closing paren, title included — by the
+	// time this runs the text is HTML-escaped, so a title's quotes are &#34;.
+	reImage   = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
+	reComment = regexp.MustCompile(`(?s)<!--.*?-->`)
+	reBold    = regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	reItalic  = regexp.MustCompile(`\*([^*]+)\*`)
 )
 
 // isRule reports a thematic break: three or more of the same -, * or _, with
@@ -59,6 +72,9 @@ func isRule(line string) bool {
 func renderChangelogHTML(src string) string {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	src = strings.ReplaceAll(src, "\r", "\n")
+	// Comments go before anything else looks at the text, because one can span
+	// lines and the rest of this works a line at a time.
+	src = reComment.ReplaceAllString(src, "")
 	lines := strings.Split(src, "\n")
 
 	var b strings.Builder
@@ -173,6 +189,10 @@ func inlineMarkdown(escaped string) string {
 		codes = append(codes, "<code>"+inner+"</code>")
 		return "\x00" + strconv.Itoa(len(codes)-1) + "\x00"
 	})
+
+	// Images become their alt text. The source is dropped entirely: see the
+	// package comment.
+	s = reImage.ReplaceAllString(s, "$1")
 
 	s = reLink.ReplaceAllStringFunc(s, func(m string) string {
 		g := reLink.FindStringSubmatch(m)

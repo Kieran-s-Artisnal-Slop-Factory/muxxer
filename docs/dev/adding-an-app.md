@@ -391,13 +391,15 @@ source **or** its `base_placeholder`; the sentinel is baked into the build.
 `muxbuild` also records the app's commit, build time and `origin` remote (from
 its git checkout) and its version (from an optional `VERSION` file in the app's
 source root) to `runtime/apps/<name>/build.json`, which the dashboard shows as a
-small badge on the app's card; and if the source root has a `CHANGELOG.md`, it
+small badge on the app's card; if the source root has a `CHANGELOG.md`, it
 renders that to HTML for a **Release notes** modal, whose header line turns the
 build date into prose and the commit into a link to that exact commit in the
-app's repository. Nothing to configure — no `VERSION`/`CHANGELOG.md` and no git
-just means no badge and no button, and an app whose remote cannot become a
-browsable URL just gets the hash as plain text. See
-[versioning.md](versioning.md).
+app's repository; and if it has a `README.md`, the same renderer produces an
+**About** modal, offered both on the installed card and in the
+"Available to add" list, so a person can read what an app is before adding it.
+Nothing to configure — no `VERSION`/`CHANGELOG.md`/`README.md` and no git just
+means no badge and no buttons, and an app whose remote cannot become a browsable
+URL just gets the hash as plain text. See [versioning.md](versioning.md).
 
 Then add the app to your account from the chooser at `/`. Adding it creates
 `data/instances/<you>/recipes/` and the instance row; nothing exists until you

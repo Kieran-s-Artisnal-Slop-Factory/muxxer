@@ -1,0 +1,88 @@
+{{/*
+	Every snapshot every schedule has kept, with a download link on each.
+
+	This is its own page rather than more rows on /admin because it is a
+	different shape of information: the admin page answers "what rules are
+	there and are they running", this one answers "where is last Tuesday's copy
+	of alex's readerr". One table per schedule, because the whole point of the
+	feature is that schedules keep separate sets — showing them interleaved
+	would hide the property it exists to provide.
+
+	Downloads are plain GET links: a snapshot is already a consistent file on
+	disk, so unlike the live exports there is nothing to do but send it. They
+	are audited like an export, because it is still somebody's data leaving
+	the server.
+*/}}
+{{define "title"}}Backups{{end}}
+
+{{define "content"}}
+<div class="wide stack stack--lg">
+	<div class="page-head">
+		<h1>Backups</h1>
+		<p class="muted">
+			{{len .Schedules}} {{if eq (len .Schedules) 1}}schedule{{else}}schedules{{end}}.
+			Files are under <code>{{.Root}}</code>. <a class="link-quiet" href="/admin#backups">&larr; Back to admin</a>
+		</p>
+	</div>
+
+	{{if .Schedules}}
+		{{range $b := .Schedules}}
+			<section class="card" aria-labelledby="schedule-{{$b.ID}}-heading" id="s-{{$b.ID}}">
+				<div class="card__head">
+					<h2 id="schedule-{{$b.ID}}-heading">{{$b.Label}}</h2>
+					<span class="muted">{{$b.Every}}, keeps {{$b.Keep}}{{if $b.Count}} &middot; {{$b.Count}} {{if eq $b.Count 1}}file{{else}}files{{end}}, {{$b.Size}}{{end}}</span>
+				</div>
+				{{with index $.Snapshots $b.ID}}
+					<div class="table-wrap">
+						<table class="table table--compact">
+							<caption class="sr-only">Snapshots kept by the {{$b.Label}} schedule</caption>
+							<thead>
+								<tr>
+									<th scope="col">User</th>
+									<th scope="col">App</th>
+									<th scope="col">Taken</th>
+									<th scope="col">Size</th>
+									<th scope="col"><span class="sr-only">Download</span></th>
+								</tr>
+							</thead>
+							<tbody>
+								{{range .}}
+									<tr>
+										<td data-label="User">{{.Username}}</td>
+										<td data-label="App"><code>{{.App}}</code></td>
+										<td data-label="Taken" class="num">{{.Taken}}</td>
+										<td data-label="Size" class="num">{{.Size}}</td>
+										<td data-label="Download">
+											<a class="link-quiet" href="{{.URL}}" download>download<span class="sr-only"> {{.Username}} {{.App}} {{.Name}}</span></a>
+										</td>
+									</tr>
+								{{end}}
+							</tbody>
+						</table>
+					</div>
+				{{else}}
+					<div class="card__body">
+						<div class="empty">
+							<p>Nothing kept yet.</p>
+							<p class="muted">
+								{{if $b.LastRun}}The last run ({{$b.LastRun}}) found no databases to copy — an instance has to be opened once before it has one.{{else}}The first run is due {{$b.NextRun}}.{{end}}
+							</p>
+						</div>
+					</div>
+				{{end}}
+			</section>
+		{{end}}
+		<p class="hint">
+			A snapshot is a complete SQLite file &mdash; the same thing "Download data" and the admin
+			export produce &mdash; and restoring one is copying it over
+			<code>data/instances/&lt;user&gt;/&lt;app&gt;/&lt;app&gt;.db</code> while that instance is
+			stopped. Verify with <code>PRAGMA integrity_check</code> before you trust it.
+		</p>
+	{{else}}
+		<div class="empty">
+			<p><strong>No backup schedules.</strong></p>
+			<p class="muted">Set one up from the <a class="link-quiet" href="/admin#backups">Backups card on the admin page</a>.</p>
+		</div>
+	{{end}}
+</div>
+{{end}}

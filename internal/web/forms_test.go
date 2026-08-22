@@ -46,6 +46,9 @@ var routedPostPaths = map[string]bool{
 	"/admin/users/{}/delete":      true,
 	"/admin/instances/{}/{}/stop": true,
 	"/admin/settings/signups":     true,
+	"/admin/backups":              true,
+	"/admin/backups/{}/run":       true,
+	"/admin/backups/{}/delete":    true,
 	"/tools/sql/unlock":           true,
 	"/tools/sql/execute":          true,
 }

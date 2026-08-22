@@ -1,6 +1,10 @@
 # `muxaddapp` — a plan, worked through in phases
 
-**Status: shipped.** Every box below is ticked. Two things the plan did not
+**Status: shipped.** Every box below is ticked. Since 0.3.0 the form also lives
+inside the gateway, at `/tools/addapp/` under **Tools → Create app manifest**, for
+administrators — the model and the page moved to `internal/addapp` so the
+standalone `muxaddapp --web` and the gateway serve the same bytes, and the one
+fetch the page makes is relative for exactly that reason. Two things the plan did not
 anticipate are recorded inline: the CLI needed EOF handling (a scripted run hung
 forever in the review loop, found by the first test that piped input), and the
 "which field?" prompt needed no default (Enter is the commonest keypress in that

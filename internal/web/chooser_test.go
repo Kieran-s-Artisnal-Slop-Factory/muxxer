@@ -23,7 +23,7 @@ func TestChooserRendersBuildBadge(t *testing.T) {
 			Name: "readerr", Title: "Readerr", Description: "Reading list",
 			URL: "/alice/readerr/", Running: true, Added: "1 Jan 2026", Size: "1 KB",
 			Build: "1.4.0 · 3035d7f2a", BuildTitle: "commit 3035d7f2a6b1",
-			Notes: &releaseNotes{ID: "readerr", Title: "Readerr",
+			Notes: &releaseNotes{Kind: "notes", Label: "release notes", ID: "readerr", Title: "Readerr",
 				HTML: template.HTML("<h1>1.4.0</h1>\n<ul>\n<li>a change</li>\n</ul>\n")},
 		}},
 		Available: []availableApp{{
@@ -133,7 +133,7 @@ func TestChooserRendersReleaseNotesDialog(t *testing.T) {
 		Installed: []installedApp{{
 			Name: "readerr", Title: "Readerr", URL: "/alice/readerr/",
 			Notes: &releaseNotes{
-				ID: "readerr", Title: "Readerr",
+				Kind: "notes", Label: "release notes", ID: "readerr", Title: "Readerr",
 				Built: "July 22nd, 2026", Commit: "fd8dc21f2",
 				CommitURL: "https://github.com/example/readerr/tree/fd8dc21f27f69417db07fd0f1e08390e129ceb4b",
 				HTML:      template.HTML("<h1>1.4.0</h1>\n<ul>\n<li>a change</li>\n</ul>\n"),
@@ -172,5 +172,74 @@ func TestChooserRendersReleaseNotesDialog(t *testing.T) {
 	if strings.Contains(out, `data-open-dialog="notes-`) ||
 		strings.Contains(out, `<dialog class="changelog-dialog"`) {
 		t.Error("release-notes UI rendered even though there was no changelog")
+	}
+}
+
+// The About button is the release-notes modal with the README in it, so it must
+// get its own dialog id — an app with both would otherwise open whichever came
+// first — and it must appear in both sections, because the list of apps you do
+// not have yet is where "what is this?" matters most.
+func TestChooserRendersAboutDialogInBothSections(t *testing.T) {
+	tmpl, err := template.New("chooser").Funcs(funcs).
+		ParseFS(templateFS, "templates/layout.html", "templates/chooser.html")
+	if err != nil {
+		t.Fatalf("parse chooser: %v", err)
+	}
+	about := func(id, title string) *releaseNotes {
+		return &releaseNotes{Kind: "about", Label: "about", ID: id, Title: title,
+			HTML: template.HTML("<h1>" + title + "</h1>\n<p>What it is.</p>\n")}
+	}
+	v := chooserView{
+		Page:     PageData{Title: "Your apps", SiteName: "Muxxerr"},
+		Username: "alice",
+		Installed: []installedApp{{
+			Name: "readerr", Title: "Readerr", URL: "/alice/readerr/",
+			Notes: &releaseNotes{Kind: "notes", Label: "release notes", ID: "readerr", Title: "Readerr",
+				HTML: template.HTML("<ul><li>a change</li></ul>")},
+			About: about("readerr", "Readerr"),
+		}},
+		Available: []availableApp{{
+			Name: "workoutt", Title: "Workoutt", About: about("workoutt", "Workoutt"),
+		}},
+	}
+	render := func() string {
+		var buf strings.Builder
+		if err := tmpl.ExecuteTemplate(&buf, "layout", v); err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		return buf.String()
+	}
+	out := render()
+	for _, want := range []string{
+		// installed card: both buttons, both dialogs, distinct ids
+		`data-open-dialog="notes-readerr"`,
+		`data-open-dialog="about-readerr"`,
+		`<dialog class="changelog-dialog" id="notes-readerr"`,
+		`<dialog class="changelog-dialog" id="about-readerr"`,
+		`Readerr &mdash; about</h2>`,
+		`Readerr &mdash; release notes</h2>`,
+		// available item: About without release notes
+		`data-open-dialog="about-workoutt"`,
+		`<dialog class="changelog-dialog" id="about-workoutt"`,
+		`<p>What it is.</p>`,
+		`aria-label="Close about"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dashboard is missing %q", want)
+		}
+	}
+	if strings.Contains(out, `data-open-dialog="notes-workoutt"`) {
+		t.Error("an app with no changelog grew a release-notes button")
+	}
+
+	// No README → no About anywhere; the release-notes button is unaffected.
+	v.Installed[0].About = nil
+	v.Available[0].About = nil
+	out = render()
+	if strings.Contains(out, `data-open-dialog="about-`) || strings.Contains(out, `id="about-`) {
+		t.Error("About UI rendered even though there was no README")
+	}
+	if !strings.Contains(out, `data-open-dialog="notes-readerr"`) {
+		t.Error("removing the README took the release-notes button with it")
 	}
 }

@@ -240,6 +240,20 @@ small script (the close button is a `<form method="dialog">` and needs no
 script). Removing the `CHANGELOG.md` and rebuilding removes the rendered file, so
 the button disappears.
 
+### The same thing for `README.md`: the About modal
+
+An app's `README.md`, if it has one, goes through exactly the same pipeline —
+rendered by `muxbuild` to `runtime/apps/<name>/readme.html`, read by the gateway
+at start-up, shown in the same `<dialog>` template with the same build line —
+behind an **About** button. It appears on the installed card *and* in the
+"Available to add" list, because the list of apps you do not have yet is where
+"what is this?" matters most. The two modals have distinct ids (`about-<name>`
+and `notes-<name>`), so an app with both opens the one asked for. No `README.md`,
+no button. The renderer learned two things for READMEs that changelogs rarely
+need: images become their alt text (a relative path into the app's repository
+resolves to nothing here, and a remote one would be an external request from the
+gateway's own page), and HTML comments are dropped rather than shown escaped.
+
 ### The build line
 
 Every modal carries one line under its title saying which build the notes
@@ -297,6 +311,7 @@ from the build context, no git needed.
 | Gateway "Release notes" modal | — (title reuses the embedded version) | `runtime/gateway.json`, else the linked `MUX_COMMIT` | rendered from the root `CHANGELOG.md`; no file → the footer version is plain text, not a button |
 | App dashboard badge | `<app>/VERSION` file | `runtime/apps/<app>/build.json`, captured from the app's git or an `<app>/COMMIT` file | no badge |
 | App "Release notes" modal | — | same `build.json` | rendered from `<app>/CHANGELOG.md`; no file → no button |
+| App "About" modal | — | same `build.json` | rendered from `<app>/README.md`; no file → no button |
 
 And the files involved, by name:
 
@@ -306,3 +321,4 @@ And the files involved, by name:
 | `runtime/gateway.json` | `muxbuild` (every run) | `config.GatewayBuildPath` → `internal/web` | the gateway's commit, build time and repo URL. No version, on purpose |
 | `runtime/changelog.html` | `muxbuild`, from the root `CHANGELOG.md` | `config.GatewayChangelogPath` | the gateway's rendered release notes |
 | `runtime/apps/<app>/build.json` and `changelog.html` | `muxbuild`, per app | `config.AppBuildPath` / `AppChangelogPath` | the same two things per app |
+| `runtime/apps/<app>/readme.html` | `muxbuild`, per app, from `<app>/README.md` | `config.AppReadmePath` | the About modal |

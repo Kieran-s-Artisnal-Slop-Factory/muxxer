@@ -68,6 +68,8 @@ type adminView struct {
 	SignupsEnabled bool
 	Audit          []adminAudit
 	Apps           []adminApp
+	// Backups is the schedule card; see backups.go.
+	Backups adminBackupsView
 }
 
 func (s *Server) HandleAdmin(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +132,11 @@ func (s *Server) HandleAdmin(w http.ResponseWriter, r *http.Request) {
 	})
 	for i := range s.cfg.Apps {
 		v.Apps = append(v.Apps, adminApp{Name: s.cfg.Apps[i].Name, Title: s.cfg.Apps[i].Title})
+	}
+	if b, err := s.backupsView(ctx, false); err == nil {
+		v.Backups = b
+	} else {
+		slog.Warn("list backup schedules", "error", err)
 	}
 	if entries, err := s.store.RecentAudit(ctx, 40); err == nil {
 		for _, e := range entries {

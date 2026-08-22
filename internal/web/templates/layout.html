@@ -83,7 +83,7 @@
 				*/}}
 				<details class="menu" data-menu>
 					<summary class="nav__link menu__summary">Tools</summary>
-					<div class="menu__panel" role="group" aria-label="Database tools">
+					<div class="menu__panel" role="group" aria-label="Tools">
 						<a class="menu__item" href="/tools/sqlite">
 							<span class="menu__item-title">SQLite viewer</span>
 							<span class="menu__item-desc">Browse a snapshot in your browser</span>
@@ -92,6 +92,17 @@
 							<a class="menu__item menu__item--danger" href="/tools/sql">
 								<span class="menu__item-title">SQL console</span>
 								<span class="menu__item-desc">Run statements against a live database</span>
+							</a>
+						{{end}}
+						{{/*
+							The muxaddapp form. Administrators only: it describes an app
+							for apps.json, which only the operator can edit, so for anyone
+							else it would be a form whose output has nowhere to go.
+						*/}}
+						{{if .Page.User.IsAdmin}}
+							<a class="menu__item" href="/tools/addapp/">
+								<span class="menu__item-title">Create app manifest</span>
+								<span class="menu__item-desc">Describe an app and get its apps.json block</span>
 							</a>
 						{{end}}
 					</div>
@@ -263,9 +274,10 @@
 
 {{/*
 	One release-notes modal, used by every app card and by the gateway's own
-	version in the footer. It was duplicated markup in chooser.html before, which
-	is how the two drifted: only one of them ever showed which build the notes
-	belonged to.
+	version in the footer — and, with Kind "about", for an app's README behind
+	the card's About button. It was duplicated markup in chooser.html before,
+	which is how the two drifted: only one of them ever showed which build the
+	notes belonged to.
 
 	The build line is the point of the shared version. "Release notes" without
 	"of what?" is half an answer, so the modal states the build date in prose and
@@ -274,10 +286,10 @@
 	as plain text; neither, no line at all.
 */}}
 {{define "release-notes"}}
-<dialog class="changelog-dialog" id="notes-{{.ID}}" aria-labelledby="notes-{{.ID}}-title">
+<dialog class="changelog-dialog" id="{{.Kind}}-{{.ID}}" aria-labelledby="{{.Kind}}-{{.ID}}-title">
 	<div class="changelog-dialog__head">
-		<h2 class="changelog-dialog__title" id="notes-{{.ID}}-title">{{.Title}} &mdash; release notes</h2>
-		<form method="dialog"><button class="btn btn--ghost btn--sm btn--icon" aria-label="Close release notes">&times;</button></form>
+		<h2 class="changelog-dialog__title" id="{{.Kind}}-{{.ID}}-title">{{.Title}} &mdash; {{.Label}}</h2>
+		<form method="dialog"><button class="btn btn--ghost btn--sm btn--icon" aria-label="Close {{.Label}}">&times;</button></form>
 	</div>
 	{{if or .Built .Commit}}
 		<p class="changelog-dialog__build">

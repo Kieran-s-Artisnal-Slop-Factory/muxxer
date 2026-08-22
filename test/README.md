@@ -7,11 +7,13 @@ They are separate on purpose, because they fail in different ways.
 
 ## `api.sh` — the HTTP contract
 
-90 assertions driving the gateway with curl: sign-up and admin bootstrap,
+119 assertions driving the gateway with curl: sign-up and admin bootstrap,
 provisioning, base rewriting, the account guard, sync through both the prefixed
 path and the Referer shim, tenant isolation in all three directions, the
 navigation-vs-fetch auth challenge, deep-link login redirects, the SSRF guard,
-database export, the version and release-notes plumbing in the footer, and the
+database export, the version and release-notes plumbing in the footer, the
+About modals, the add-app tool's admin gate, scheduled backups end to end
+(create, run, list, download, refuse, remove), and the
 static kind — which is asserted mostly by what it does *not* have: no logs page,
 no database, no download link on the dashboard.
 
@@ -31,9 +33,11 @@ database.
 
 ## `forms.py` — the UI actually works
 
-26 assertions that parse the HTML the server returns and submit **the forms it
+37 assertions that parse the HTML the server returns and submit **the forms it
 actually rendered**, following its redirects, rather than posting to URLs chosen
-by whoever wrote the test.
+by whoever wrote the test. The last eleven walk the backup schedule through its
+forms: add, run now, find the snapshot on the listing page, download it, remove
+the rule.
 
 This exists because `api.sh` was completely green while the Add button, all
 three account forms and the post-signup Continue button were dead: the templates
@@ -46,7 +50,9 @@ checks the same thing without a server.
 python test/forms.py
 ```
 
-Stdlib only, no dependencies. Also expects an empty data directory.
+Stdlib only, no dependencies. Also expects an empty data directory. On Windows
+set `PYTHONIOENCODING=utf-8` first, or the section rules it prints trip the
+console's code page before a single check runs.
 
 ## `console.py` — the dangerous tool stays hard to reach
 

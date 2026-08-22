@@ -208,6 +208,14 @@ Read as a sequence, taking a `kind: "static"` app named `notes`:
 
 ## Every place that branches on kind
 
+> Since 0.3.0 there are two more, not in the table below: scheduled backups
+> only target sync instances (`internal/backup/service.go`, `Targets`, which
+> also skips a sync instance whose database does not exist yet), and the admin
+> Backups card shows its form only when at least one sync app is configured
+> (`internal/web/backups.go`, `backupsView`). Both follow the rule in the next
+> section — a static app has no server-side database, so there is nothing to
+> back up.
+
 Twenty-two lines in eleven files, on twenty-one rows — row 20 names two. This
 is the checklist: adding a kind means
 working through every row and deciding what the new value does there. Nothing

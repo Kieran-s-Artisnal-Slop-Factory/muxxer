@@ -41,6 +41,9 @@ type installedApp struct {
 	// build it describes. nil means the app ships no changelog and no button is
 	// shown.
 	Notes *releaseNotes
+	// About is the app's README in the same modal. nil means no README, no
+	// button.
+	About *releaseNotes
 }
 
 type availableApp struct {
@@ -50,6 +53,9 @@ type availableApp struct {
 	Build       string
 	BuildTitle  string
 	Notes       *releaseNotes
+	// About matters most here: this is the list of apps a person has not added
+	// yet, and the README is how they find out whether they want to.
+	About *releaseNotes
 }
 
 type chooserView struct {
@@ -125,6 +131,7 @@ func (s *Server) HandleRoot(w http.ResponseWriter, r *http.Request) {
 			card.Build, card.BuildTitle = b.Badge(), b.Tooltip()
 		}
 		card.Notes = s.appNotes(app.Name, app.Title)
+		card.About = s.appAbout(app.Name, app.Title)
 		v.Installed = append(v.Installed, card)
 	}
 	for i := range s.cfg.Apps {
@@ -135,6 +142,7 @@ func (s *Server) HandleRoot(w http.ResponseWriter, r *http.Request) {
 				item.Build, item.BuildTitle = b.Badge(), b.Tooltip()
 			}
 			item.Notes = s.appNotes(a.Name, a.Title)
+			item.About = s.appAbout(a.Name, a.Title)
 			v.Available = append(v.Available, item)
 		}
 	}

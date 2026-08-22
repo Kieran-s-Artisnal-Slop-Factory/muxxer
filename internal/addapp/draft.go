@@ -1,4 +1,11 @@
-// The model both interfaces drive.
+// Package addapp is the model behind muxaddapp — describing one app for
+// apps.json — and the browser form that drives it.
+//
+// It is a package rather than part of cmd/muxaddapp because the form is served
+// from two places: the standalone `muxaddapp --web` tool, and the gateway's own
+// Tools menu, where an administrator can reach it without a second terminal.
+// Both mount the same two handlers (ServeForm and ServeRender) and the same
+// embedded page; neither writes anything or runs a git command.
 //
 // A Draft is everything the CLI asks and the web form collects, which is a
 // superset of config.App: the repository URL and "is this a submodule?" are not
@@ -9,7 +16,7 @@
 // Validation defers to internal/config wherever it can. A name this tool accepts
 // and the gateway then rejects would be worse than having no tool at all, so the
 // rule lives in one place and this calls it.
-package main
+package addapp
 
 import (
 	"encoding/json"
@@ -394,4 +401,20 @@ func sortedEnvKeys(env map[string]string) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// orDetect spells out what an empty framework means, so a summary never shows a
+// blank where a person expects an answer.
+func orDetect(f config.Framework) string {
+	if f == config.FrameworkDetect {
+		return "detect (package.json → astro, otherwise none)"
+	}
+	return string(f)
+}
+
+func orDefault(v, def string) string {
+	if strings.TrimSpace(v) == "" {
+		return def
+	}
+	return v
 }

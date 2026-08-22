@@ -150,6 +150,7 @@ Two things, and they must be stored **separately**:
 ```
 data/mux.db                              identity
 data/instances/<user>/<app>/<app>.db     every user's app data
+data/backups/<schedule>/<user>/<app>/    scheduled snapshots of the above (see below)
 data/pepper.key                          the key that makes mux.db useful
 ```
 
@@ -196,6 +197,58 @@ restored is a hypothesis.
 
 `runtime/` is entirely reproducible — `muxbuild` regenerates it from the app
 sources. Do not include it; it is the large directory.
+
+### Scheduled backups, from the admin panel
+
+`/admin` → **Backups**. Any number of schedules, each with a name, a frequency
+and how many copies to keep. The frequency is a number and a unit — `30m`,
+`12h`, `1d`, `2w` — no shorter than five minutes and no longer than a year.
+Every run copies each user's database for every sync app with `VACUUM INTO`
+— the same primitive as Export, so it is safe while the app is running — to
+
+```
+data/backups/<id>-<name>/<user>/<app>/<YYYYMMDD>T<HHMMSS>Z.db
+```
+
+and then prunes that instance's directory down to the newest *n* copies. A
+snapshot taken within the same second as another gets `-2`, `-3`, … before the
+extension. Instances of a static app have no database and are not backed up;
+a sync instance that has been added but never opened has no database *yet* and
+is skipped until it does.
+
+**Each schedule keeps its own clock and its own directory, and prunes only
+what it wrote.** A daily rule keeping three can never delete the one file a
+monthly rule keeps: set monthly/1, weekly/2 and daily/3, and after six weeks
+`/admin/backups` shows exactly one monthly file, two weekly and three daily.
+The scheduler looks once a minute; a run that lands late — the gateway was
+down, or a copy took a while — is stamped on the schedule's own rhythm, so a
+03:00 daily stays a 03:00 daily rather than drifting later every day.
+
+- **Run now** takes a copy immediately. It counts as a run: the next
+  scheduled one is one interval later.
+- **Remove** forgets the rule and **keeps its files**, and the flash says
+  where they are. Nothing on the admin page deletes a snapshot; pruning is
+  the only deletion, and it is the rule's own retention doing its job.
+- `/admin/backups` lists every snapshot under every schedule with a download
+  link. Downloads are audited as `backup.download`, like exports; creating,
+  running and removing a schedule are `backup.schedule.add`, `backup.run` and
+  `backup.schedule.delete`.
+
+What it is not: off-site. The files are on the same disk as the originals,
+under `data/`, so a full `data/` backup now carries every snapshot too — copy
+`data/backups/` somewhere else on your own schedule if a dead disk is in your
+threat model. And it deliberately does not include `mux.db` or `pepper.key`:
+those two must be kept apart from each other (below), and a scheduler that
+wrote both beside the instance databases would quietly undo that.
+
+Restoring a snapshot is copying it over
+`data/instances/<user>/<app>/<app>.db` while that instance is stopped
+(`/admin` shows what is running; remove any `<app>.db-wal` and `-shm` beside
+it). Verify it first, the same way as any export:
+
+```bash
+sqlite3 snapshot.db "PRAGMA integrity_check;"   # must print: ok
+```
 
 ## Routine maintenance
 

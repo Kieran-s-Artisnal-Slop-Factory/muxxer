@@ -72,3 +72,16 @@ CREATE TABLE IF NOT EXISTS throttle (
     locked_until TEXT,
     updated_at TEXT    NOT NULL
 );
+
+-- Scheduled backups of the sync instances' databases, set up by an admin.
+-- Each row keeps its own clock: last_run_at decides when it is next due, and
+-- nothing about one schedule's timing or retention touches another's.
+CREATE TABLE IF NOT EXISTS backup_schedules (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    label         TEXT    NOT NULL,
+    every_seconds INTEGER NOT NULL,
+    keep          INTEGER NOT NULL,
+    created_at    TEXT    NOT NULL,
+    last_run_at   TEXT,
+    last_result   TEXT
+);

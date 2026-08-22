@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"muxxerr/internal/auth"
+	"muxxerr/internal/backup"
 	"muxxerr/internal/config"
 	"muxxerr/internal/store"
 	"muxxerr/internal/supervisor"
@@ -70,11 +71,13 @@ type Exporter interface {
 
 // Server holds everything the handlers need.
 type Server struct {
-	cfg         *config.Config
-	store       *store.Store
-	pepper      auth.Pepper
-	sup         *supervisor.Supervisor
-	exporter    Exporter
+	cfg      *config.Config
+	store    *store.Store
+	pepper   auth.Pepper
+	sup      *supervisor.Supervisor
+	exporter Exporter
+	// backups is the scheduler the admin pages drive; see SetBackups.
+	backups     *backup.Service
 	tmpl        map[string]*template.Template
 	siteName    string
 	resetTokens *resetTokenStore
@@ -92,6 +95,9 @@ type Server struct {
 	// changelogs maps an app name to its CHANGELOG.md rendered to HTML by
 	// muxbuild, shown in a modal from the dashboard. Absent → no button.
 	changelogs map[string]template.HTML
+	// readmes is the same for README.md, behind the card's "About" button:
+	// what the app is, in its author's words, readable before it is added.
+	readmes map[string]template.HTML
 	// gatewayBuild and gatewayChangelog are the same two things for muxxerr
 	// itself, behind the version in the footer. The changelog is the one that
 	// decides: without it there is nothing to open and the footer shows the
@@ -141,7 +147,7 @@ func New(cfg *config.Config, st *store.Store, pepper auth.Pepper, sup *superviso
 		}
 		s.tmpl[name] = t
 	}
-	for _, required := range []string{"login", "signup", "passphrase", "reset", "chooser", "account", "admin", "error", "logs", "sqlite", "sqlconsole"} {
+	for _, required := range []string{"login", "signup", "passphrase", "reset", "chooser", "account", "admin", "backups", "error", "logs", "sqlite", "sqlconsole"} {
 		if _, ok := s.tmpl[required]; !ok {
 			return nil, fmt.Errorf("missing template %s.html", required)
 		}
@@ -160,6 +166,7 @@ func New(cfg *config.Config, st *store.Store, pepper auth.Pepper, sup *superviso
 func (s *Server) loadBuilds() {
 	s.builds = make(map[string]version.AppBuild, len(s.cfg.Apps))
 	s.changelogs = make(map[string]template.HTML, len(s.cfg.Apps))
+	s.readmes = make(map[string]template.HTML, len(s.cfg.Apps))
 	for i := range s.cfg.Apps {
 		a := &s.cfg.Apps[i]
 		if b := version.ReadAppBuild(s.cfg.AppBuildPath(a)); !b.Empty() {
@@ -168,17 +175,21 @@ func (s *Server) loadBuilds() {
 		if h := readChangelog(s.cfg.AppChangelogPath(a)); h != "" {
 			s.changelogs[a.Name] = h
 		}
+		if h := readChangelog(s.cfg.AppReadmePath(a)); h != "" {
+			s.readmes[a.Name] = h
+		}
 	}
 	// And muxxerr's own, from the root of the runtime directory.
 	s.gatewayBuild = version.ReadAppBuild(s.cfg.GatewayBuildPath())
 	s.gatewayChangelog = readChangelog(s.cfg.GatewayChangelogPath())
 }
 
-// readChangelog loads a rendered changelog fragment. It is produced by muxbuild's
-// escaping converter, but this is the boundary where semi-trusted app content is
-// injected into the gateway's own page, so it refuses anything containing a
-// <script — defence in depth against a hand-edited file or a future converter
-// bug. Missing or suspicious files return "" and no button is shown.
+// readChangelog loads a rendered markdown fragment — a changelog or a README,
+// the same check for both. It is produced by muxbuild's escaping converter, but
+// this is the boundary where semi-trusted app content is injected into the
+// gateway's own page, so it refuses anything containing a <script — defence in
+// depth against a hand-edited file or a future converter bug. Missing or
+// suspicious files return "" and no button is shown.
 func readChangelog(path string) template.HTML {
 	blob, err := os.ReadFile(path)
 	if err != nil {
@@ -194,17 +205,26 @@ func readChangelog(path string) template.HTML {
 // appBuild returns the recorded build metadata for an app, or the zero value.
 func (s *Server) appBuild(name string) version.AppBuild { return s.builds[name] }
 
-// releaseNotes is one rendered CHANGELOG plus the build it belongs to, as the
-// shared modal template needs it. One type for the apps and for muxxerr itself,
-// because "which build am I looking at, and what changed in it" is the same
-// question either way and was previously answered in two different places.
+// releaseNotes is one rendered markdown document plus the build it belongs to,
+// as the shared modal template needs it. One type for the apps and for muxxerr
+// itself, because "which build am I looking at, and what changed in it" is the
+// same question either way and was previously answered in two different
+// places — and one type for a CHANGELOG and a README, because the About modal
+// is the release-notes modal with a different document in it.
 type releaseNotes struct {
-	// ID is the DOM id suffix: notes-<ID>. An app's is its config name, unique
-	// across apps by construction; the gateway's is "mux", which is not a
-	// reserved app name — an app called "mux" would share the id, and the
-	// footer would open that card's notes instead of the gateway's.
+	// Kind is the DOM id prefix and tells the two modals an app can have apart:
+	// "notes" for the changelog, "about" for the README. The element id is
+	// <Kind>-<ID>.
+	Kind string
+	// Label is the noun after the title in the heading: "release notes" or
+	// "about".
+	Label string
+	// ID is the DOM id suffix. An app's is its config name, unique across apps
+	// by construction; the gateway's is "mux", which is not a reserved app
+	// name — an app called "mux" would share the id, and the footer would open
+	// that card's notes instead of the gateway's.
 	ID string
-	// Title heads the dialog: "<Title> — release notes".
+	// Title heads the dialog: "<Title> — <Label>".
 	Title string
 	// Built is prose ("July 22nd, 2026"), empty when the build time is unknown.
 	Built string
@@ -228,6 +248,19 @@ func (s *Server) appNotes(name, title string) *releaseNotes {
 		return nil
 	}
 	return notesFrom(name, title, s.builds[name], html)
+}
+
+// appAbout is the app's README in the same modal, or nil if it ships none. It
+// carries the build line too: a README describes a version of the app, and
+// which one is the same question the release notes answer.
+func (s *Server) appAbout(name, title string) *releaseNotes {
+	html := s.readmes[name]
+	if html == "" {
+		return nil
+	}
+	n := notesFrom(name, title, s.builds[name], html)
+	n.Kind, n.Label = "about", "about"
+	return n
 }
 
 // gatewayNotes is the same thing for muxxerr itself, opened from the version in
@@ -256,6 +289,8 @@ func (s *Server) gatewayNotes() *releaseNotes {
 
 func notesFrom(id, title string, b version.AppBuild, html template.HTML) *releaseNotes {
 	return &releaseNotes{
+		Kind:      "notes",
+		Label:     "release notes",
 		ID:        id,
 		Title:     title,
 		Built:     b.BuiltOn(),

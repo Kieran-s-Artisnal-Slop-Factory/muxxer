@@ -540,6 +540,14 @@ func (c *Config) AppChangelogPath(a *App) string {
 	return filepath.Join(c.AppRuntimeDir(a), "changelog.html")
 }
 
+// AppReadmePath is the app's README.md rendered to HTML by muxbuild, shown in
+// the dashboard's "About" modal — the same renderer and the same modal as the
+// changelog, for the same reason: a person deciding whether to add an app wants
+// to read what it is before they have it. Absent when the app has no README.md.
+func (c *Config) AppReadmePath(a *App) string {
+	return filepath.Join(c.AppRuntimeDir(a), "readme.html")
+}
+
 // GatewayBuildPath and GatewayChangelogPath are muxxerr's own build metadata and
 // rendered release notes — the same two artefacts every app gets, for the
 // gateway itself, which is what the version link in the footer opens.
@@ -559,6 +567,14 @@ func (c *Config) GatewayChangelogPath() string {
 // InstanceDir is the private data directory for one (user, app) pair.
 func (c *Config) InstanceDir(username, app string) string {
 	return filepath.Join(c.abs(c.Site.DataDir), "instances", username, app)
+}
+
+// BackupsDir is where scheduled backups of the instance databases are kept:
+// one directory per schedule beneath it, one per (user, app) beneath that. It
+// lives under the data directory so that "back up data/" still means
+// everything, and so a container's one volume carries it.
+func (c *Config) BackupsDir() string {
+	return filepath.Join(c.abs(c.Site.DataDir), "backups")
 }
 
 // AuthDBPath is the gateway's own database.

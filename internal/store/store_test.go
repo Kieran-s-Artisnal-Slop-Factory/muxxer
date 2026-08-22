@@ -800,3 +800,58 @@ func TestPurgeStaleThrottles(t *testing.T) {
 		t.Fatal("PurgeStaleThrottles left a stale, unlocked counter behind")
 	}
 }
+
+// ------------------------------------------------------------- backups
+
+func TestBackupSchedulesRoundTrip(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+
+	if list, err := s.ListBackupSchedules(ctx); err != nil || len(list) != 0 {
+		t.Fatalf("empty list = %v, %v", list, err)
+	}
+	daily, err := s.AddBackupSchedule(ctx, "Daily", 24*time.Hour, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	weekly, err := s.AddBackupSchedule(ctx, "Weekly", 7*24*time.Hour, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if daily.ID == weekly.ID || daily.Label != "Daily" || daily.Every != 24*time.Hour || daily.Keep != 3 ||
+		daily.LastRunAt != nil || daily.LastResult != "" || daily.CreatedAt.IsZero() {
+		t.Errorf("stored: %+v", daily)
+	}
+
+	list, err := s.ListBackupSchedules(ctx)
+	if err != nil || len(list) != 2 || list[0].ID != daily.ID || list[1].ID != weekly.ID {
+		t.Fatalf("list = %+v, %v; want both, oldest first", list, err)
+	}
+
+	// Marking a run on one leaves the other alone — each has its own clock.
+	at := time.Date(2026, 8, 21, 3, 0, 0, 0, time.UTC)
+	if err := s.MarkBackupRun(ctx, daily.ID, at, "2 snapshots"); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := s.BackupScheduleByID(ctx, daily.ID)
+	w, _ := s.BackupScheduleByID(ctx, weekly.ID)
+	if d.LastRunAt == nil || !d.LastRunAt.Equal(at) || d.LastResult != "2 snapshots" {
+		t.Errorf("daily after mark: %+v", d)
+	}
+	if w.LastRunAt != nil || w.LastResult != "" {
+		t.Errorf("weekly touched by the daily run: %+v", w)
+	}
+
+	if err := s.DeleteBackupSchedule(ctx, daily.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BackupScheduleByID(ctx, daily.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleted schedule still found: %v", err)
+	}
+	if err := s.DeleteBackupSchedule(ctx, daily.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleting twice = %v, want ErrNotFound", err)
+	}
+	if list, _ := s.ListBackupSchedules(ctx); len(list) != 1 || list[0].ID != weekly.ID {
+		t.Errorf("after delete: %+v", list)
+	}
+}

@@ -1,4 +1,4 @@
-package main
+package addapp
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 
 func TestFormIsSelfContained(t *testing.T) {
 	rec := httptest.NewRecorder()
-	handleForm(rec, httptest.NewRequest("GET", "/", nil))
+	ServeForm(rec, httptest.NewRequest("GET", "/", nil), FormOptions{})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET / = %d", rec.Code)
 	}
@@ -37,15 +37,15 @@ func TestFormIsSelfContained(t *testing.T) {
 }
 
 func TestRenderEndpoint(t *testing.T) {
-	post := func(t *testing.T, body string) renderResponse {
+	post := func(t *testing.T, body string) RenderResponse {
 		t.Helper()
 		req := httptest.NewRequest("POST", "/api/render", strings.NewReader(body))
 		rec := httptest.NewRecorder()
-		handleRender(rec, req)
+		ServeRender(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("POST /api/render = %d: %s", rec.Code, rec.Body.String())
 		}
-		var out renderResponse
+		var out RenderResponse
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
@@ -85,8 +85,54 @@ func TestRenderEndpoint(t *testing.T) {
 	// Malformed input is a 400, not a panic.
 	req := httptest.NewRequest("POST", "/api/render", strings.NewReader("{not json"))
 	rec := httptest.NewRecorder()
-	handleRender(rec, req)
+	ServeRender(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("malformed body = %d, want 400", rec.Code)
+	}
+}
+
+// The gateway fills the back marker with a link to its dashboard; the standalone
+// tool leaves it empty. Either way the marker itself must not ship, and a
+// hostile label must not become markup.
+func TestFormBackLink(t *testing.T) {
+	plain := string(Form(FormOptions{}))
+	if strings.Contains(plain, backMarker) {
+		t.Error("the back marker leaked into the standalone page")
+	}
+	if strings.Contains(plain, `class="back"`) {
+		t.Error("standalone page has a back link with nowhere to go")
+	}
+	linked := string(Form(FormOptions{BackURL: "/", BackLabel: `Back to <b>Muxxerr</b>`}))
+	if !strings.Contains(linked, `<p class="back"><a href="/">&larr; Back to &lt;b&gt;Muxxerr&lt;/b&gt;</a></p>`) {
+		t.Errorf("back link not rendered, or not escaped:\n%s", linked[:600])
+	}
+	if strings.Contains(linked, backMarker) {
+		t.Error("the back marker leaked into the gateway page")
+	}
+}
+
+// The standalone mounting serves exactly two things. A typo'd path must be a
+// 404 and not the form again, or a person would think there was a second page.
+func TestHandlerServesOnlyTheFormAndTheEndpoint(t *testing.T) {
+	h := Handler()
+	get := func(path string) int {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec.Code
+	}
+	if got := get("/"); got != http.StatusOK {
+		t.Errorf("GET / = %d", got)
+	}
+	if got := get("/nope"); got != http.StatusNotFound {
+		t.Errorf("GET /nope = %d, want 404", got)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/render", strings.NewReader(`{"name":"x"}`)))
+	if rec.Code != http.StatusOK {
+		t.Errorf("POST /api/render = %d", rec.Code)
+	}
+	// The page's one fetch must be relative, or mounting it anywhere but / breaks.
+	if body := string(Form(FormOptions{})); !strings.Contains(body, `fetch("api/render"`) || strings.Contains(body, `fetch("/api/render"`) {
+		t.Error("the form's fetch is not relative; it would break under the gateway's /tools/addapp/ mount")
 	}
 }

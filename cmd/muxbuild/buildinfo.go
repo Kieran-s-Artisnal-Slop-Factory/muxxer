@@ -193,32 +193,39 @@ func (t *task) writeBuildInfo(ctx context.Context) {
 	}
 }
 
-// writeChangelog renders the app's CHANGELOG.md (if any) to HTML for the
-// dashboard's release-notes modal. No CHANGELOG.md means any previously rendered
-// one is removed, so deleting a changelog removes the button — the dashboard
-// only offers it when there is something to show.
-func (t *task) writeChangelog() {
-	n, err := renderChangelogTo(t.cfg.SourceDir(t.app), t.cfg.AppRuntimeDir(t.app), t.cfg.AppChangelogPath(t.app))
+// writeNotes renders the app's CHANGELOG.md (if any) to HTML for the
+// dashboard's release-notes modal, and its README.md (if any) for the "About"
+// modal beside it. No file means any previously rendered one is removed, so
+// deleting a changelog removes the button — the dashboard only offers either
+// when there is something to show.
+func (t *task) writeNotes() {
+	src := t.cfg.SourceDir(t.app)
+	n, err := renderMarkdownTo(filepath.Join(src, "CHANGELOG.md"), t.cfg.AppRuntimeDir(t.app), t.cfg.AppChangelogPath(t.app))
 	if err != nil {
 		fmt.Fprintf(t.out, "# changelog.html: %v\n", err)
-		return
-	}
-	if n > 0 {
+	} else if n > 0 {
 		t.hasChangelog = true
 		fmt.Fprintf(t.out, "# changelog.html: %d bytes from CHANGELOG.md\n", n)
 	}
+	n, err = renderMarkdownTo(filepath.Join(src, "README.md"), t.cfg.AppRuntimeDir(t.app), t.cfg.AppReadmePath(t.app))
+	if err != nil {
+		fmt.Fprintf(t.out, "# readme.html: %v\n", err)
+	} else if n > 0 {
+		t.hasReadme = true
+		fmt.Fprintf(t.out, "# readme.html: %d bytes from README.md\n", n)
+	}
 }
 
-// renderChangelogTo converts <src>/CHANGELOG.md to HTML at out, creating outDir
-// if it is missing, and returns the number of bytes written. A missing
-// CHANGELOG.md is not an error: it deletes any previously rendered copy and
-// returns 0, so removing a changelog removes the button rather than leaving a
-// stale one behind.
+// renderMarkdownTo converts one markdown file to HTML at out, creating outDir
+// if it is missing, and returns the number of bytes written. A missing source
+// is not an error: it deletes any previously rendered copy and returns 0, so
+// removing the file removes the button rather than leaving a stale one behind.
 //
-// The out/outDir pair is what lets one function serve both callers — an app
-// writes into runtime/apps/<name>/, the gateway into the root of runtime/.
-func renderChangelogTo(src, outDir, out string) (int, error) {
-	md, err := os.ReadFile(filepath.Join(src, "CHANGELOG.md"))
+// The out/outDir pair is what lets one function serve every caller — an app's
+// changelog and README write into runtime/apps/<name>/, the gateway's changelog
+// into the root of runtime/.
+func renderMarkdownTo(srcFile, outDir, out string) (int, error) {
+	md, err := os.ReadFile(srcFile)
 	if err != nil {
 		_ = os.Remove(out)
 		return 0, nil
@@ -270,7 +277,7 @@ func writeGatewayInfo(ctx context.Context, cfg *config.Config) {
 		slog.Warn("gateway build info", "error", err)
 		return
 	}
-	n, err := renderChangelogTo(cfg.Dir, filepath.Dir(cfg.GatewayChangelogPath()), cfg.GatewayChangelogPath())
+	n, err := renderMarkdownTo(filepath.Join(cfg.Dir, "CHANGELOG.md"), filepath.Dir(cfg.GatewayChangelogPath()), cfg.GatewayChangelogPath())
 	if err != nil {
 		slog.Warn("gateway changelog", "error", err)
 	} else if n == 0 {

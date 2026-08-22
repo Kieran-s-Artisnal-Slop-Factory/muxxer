@@ -62,6 +62,15 @@ func Routes(s *Server, gw *gateway.Gateway, cfg *config.Config) http.Handler {
 	mux.HandleFunc("GET /tools/sql", s.HandleSQLConsole)
 	mux.HandleFunc("POST /tools/sql/unlock", s.HandleSQLConsoleUnlock)
 	mux.HandleFunc("POST /tools/sql/execute", s.HandleSQLConsoleExecute)
+	// The muxaddapp form, for administrators. The page lives at a path ending
+	// in a slash because its one fetch is relative ("api/render") — the same
+	// bytes are served at / by the standalone tool — so the bare form redirects
+	// rather than serving a page whose script would post to /tools/api/render.
+	mux.HandleFunc("GET /tools/addapp/{$}", s.HandleAddAppForm)
+	mux.HandleFunc("GET /tools/addapp", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/tools/addapp/", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("POST /tools/addapp/api/render", s.HandleAddAppRender)
 
 	// --- administration
 	mux.HandleFunc("GET /admin", s.HandleAdmin)
@@ -74,6 +83,13 @@ func Routes(s *Server, gw *gateway.Gateway, cfg *config.Config) http.Handler {
 	mux.HandleFunc("GET /admin/instances/{user}/{app}/export", s.HandleAdminExport)
 	mux.HandleFunc("GET /admin/instances/{user}/{app}/logs", s.HandleLogs)
 	mux.HandleFunc("POST /admin/settings/signups", s.HandleAdminSignups)
+	// Scheduled backups. Same shape as the user actions: one URL per verb, the
+	// id in the path, and the only GETs are a listing and a download.
+	mux.HandleFunc("GET /admin/backups", s.HandleAdminBackups)
+	mux.HandleFunc("POST /admin/backups", s.HandleAdminBackupCreate)
+	mux.HandleFunc("POST /admin/backups/{id}/run", s.HandleAdminBackupRun)
+	mux.HandleFunc("POST /admin/backups/{id}/delete", s.HandleAdminBackupDelete)
+	mux.HandleFunc("GET /admin/backups/{id}/{user}/{app}/{file}", s.HandleAdminBackupDownload)
 
 	// --- the compatibility shim for apps that call their API at the origin
 	// root. See internal/gateway/shim.go for why this exists.

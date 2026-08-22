@@ -157,6 +157,34 @@ if sig:
     c.submit(sig)
     check(c.status == 200 and "/admin" in c.last_url, "signups toggle works", (c.status, c.last_url))
 
+print("── backups: the forms on the admin page do what they say ─")
+c.get("/admin")
+bk = c.form("/admin/backups")
+check(bk is not None, "add-schedule form found", [f["action"] for f in c.forms()])
+if bk:
+    check(set(bk["fields"]) >= {"label", "every", "keep"}, "it has name, frequency and keep fields", bk["fields"])
+    c.submit(bk, label="Nightly", every="1d", keep="3")
+    check(c.status == 200 and "/admin" in c.last_url, "schedule created", (c.status, c.last_url))
+    check("Nightly" in c.body and "every day" in c.body, "schedule listed with its frequency in words")
+    run = c.form("/admin/backups/")  # the first per-schedule form in the row is Run now
+    check(run is not None, "run-now form present")
+    if run:
+        c.submit(run)
+        check(c.status == 200 and "Nightly ran" in c.body, "run now reports a result", c.status)
+    c.get("/admin/backups")
+    check(c.status == 200 and "Nightly" in c.body, "listing page loads and names the schedule", c.status)
+    m = re.search(r'href="(/admin/backups/\d+/[a-z0-9_-]+/[a-z0-9-]+/[0-9TZ-]+\.db)"', c.body)
+    check(m is not None, "listing links a snapshot to download")
+    if m:
+        c.get(m.group(1))
+        check(c.status == 200 and c.body.startswith("SQLite format 3"), "the download is a SQLite file", c.status)
+    c.get("/admin")
+    rm = c.form("/delete")  # the backups card precedes the accounts table
+    check(rm is not None, "remove form present")
+    if rm:
+        c.submit(rm)
+        check(c.status == 200 and "still on disk" in c.body, "removing keeps the files and says so")
+
 print()
 print("══════════════════════════════════════════════════════════")
 print(f"  {PASS} passed, {FAIL} failed")

@@ -1,3 +1,84 @@
+# 0.3.0 (unreleased)
+
+## Features
+
+- **Scheduled backups, from the admin panel.** `/admin` has a **Backups** card:
+  any number of schedules, each with a name, a frequency (`30m`, `12h`, `1d`,
+  `2w` — five minutes to a year) and how many copies to keep. Every run takes a
+  `VACUUM INTO` snapshot of each user's database for every sync app — the same
+  primitive Export uses, consistent whether or not the app is running — into
+  `data/backups/<id>-<name>/<user>/<app>/<timestamp>.db`, then prunes that
+  instance's directory to the newest *n*. **Each schedule keeps its own clock,
+  its own directory and prunes only what it wrote**, so a daily rule keeping
+  three can never delete the one file a monthly rule keeps: monthly/1, weekly/2,
+  daily/3 leaves exactly one, two and three files, and
+  [internal/backup/backup_test.go](internal/backup/backup_test.go) runs that
+  scenario over six simulated weeks to prove it. A run that lands late is
+  stamped on the schedule's rhythm rather than the wall clock, so a 03:00 daily
+  stays a 03:00 daily. **Run now** takes a copy immediately and counts as a run;
+  **Remove** forgets the rule and keeps its files, and says where they are.
+  `/admin/backups` lists every snapshot with a download link, audited as
+  `backup.download`; creating, running and removing are audited too. Instances
+  of static apps have no database and are not backed up; `mux.db` and
+  `pepper.key` are deliberately excluded, because
+  [operations.md](docs/admin/operations.md) is explicit that those two must be
+  kept apart. What it is not is off-site — the snapshots sit on the same disk —
+  and the README's "what this is not" now says so instead of "not a backup
+  system". New package [internal/backup](internal/backup), a `backup_schedules`
+  table, and the gateway's export now calls `backup.VacuumInto` so there is one
+  way to copy a database here.
+- **An About modal, from the app's README.** If an app's source root has a
+  `README.md`, `muxbuild` renders it to `runtime/apps/<name>/readme.html` through
+  the same escaping converter as the changelog, and the dashboard offers an
+  **About** button — on the installed card and, more usefully, in the
+  "Available to add" list, so a person can read what an app is before adding
+  it. Same modal template, same build line, its own id (`about-<name>` beside
+  `notes-<name>`), so an app with both opens the one asked for. No README, no
+  button. The converter learned two things READMEs have and changelogs rarely
+  do: images become their alt text (a relative path into the app's repository
+  resolves to nothing here, and a remote one would be an external request from
+  the gateway's own page — a badge `[![ci](img)](href)` collapses to a plain
+  link), and HTML comments are dropped rather than shown escaped.
+- **The `muxaddapp` form is in the gateway.** **Tools → Create app manifest**, at
+  `/tools/addapp/`, for administrators: the same multi-step page
+  `muxaddapp --web` serves, with a link back to the dashboard. The model and
+  the page moved from `cmd/muxaddapp` to a new [internal/addapp](internal/addapp)
+  so both mountings serve the same bytes; the page's one fetch became relative
+  (`api/render`) for exactly that reason, and the bare `/tools/addapp` redirects
+  to the slash form so that fetch cannot land at `/tools/api/render`. The render
+  endpoint answers a non-admin with a JSON 403 rather than a login redirect the
+  page script would try to parse. The standalone command is unchanged in
+  behaviour, and its CLI summary now prints the same rows as the web form's
+  Review tab rather than a second copy of the list.
+
+## Bug Fixes
+
+- None.
+
+## Other
+
+- **Tests.** A reusable in-process harness for `internal/web` handler tests
+  ([harness_test.go](internal/web/harness_test.go)): a real store in a temp
+  directory, the real router, real cookies — which is what the backup and
+  add-app handler tests run through, including the admin gate, CSRF, the
+  download's path validation, and that removing a schedule keeps its files.
+  `internal/backup` is tested down to the file names: same-second snapshots get
+  sequence numbers and are ordered by time-then-sequence rather than by name
+  (where `-2.db` sorts before `.db`), pruning never touches a file the package
+  did not write, and a snapshot taken while another connection is inserting
+  passes `integrity_check`. `api.sh` grew from 90 to 119 assertions and
+  `forms.py` from 26 to 37; both suites were run green against a built gateway.
+- **Docs.** [operations.md](docs/admin/operations.md) gains "Scheduled backups,
+  from the admin panel" — the layout on disk, the independence rule, restore
+  and verify, and what it is not; [deployment.md](docs/admin/deployment.md)
+  points at it from the compose volume. [versioning.md](docs/dev/versioning.md)
+  covers the About pipeline and its files; [adding-an-app.md](docs/dev/adding-an-app.md)
+  and [getting-started.md](docs/user/getting-started.md) mention the button;
+  [the-kinds-system.md](docs/dev/the-kinds-system.md) records the two new
+  kind branches; [muxaddapp.md](docs/improvements/muxaddapp.md) records the
+  move into the gateway. The README's URL table lists `/tools/addapp/` and
+  `/admin/backups`, and its test counts are current again.
+
 # 0.2.0 August 13th 2026
 
 ## Features
