@@ -33,8 +33,7 @@ go run ./cmd/muxbuild
 go run ./cmd/mux
 ```
 
-Already cloned without `--recurse-submodules`? Run `git submodule update --init
---recursive`. Recursive, because one of the apps has a submodule of its own.
+Already cloned without `--recurse-submodules`? Run `git submodule update --init --recursive`. Recursive, because one of the apps has a submodule of its own.
 Keeping them up to date afterwards, and the one flag combination to avoid, is
 [docs/dev/app-sources.md](docs/dev/app-sources.md).
 

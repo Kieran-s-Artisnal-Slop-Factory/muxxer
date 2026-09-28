@@ -89,6 +89,48 @@
       "framework": "astro",
       "frontend_dir": ".",
       "base_placeholder": "/__MUX__"
-    }
+    },
+    {
+      "name": "notey",
+      "title": "Notey",
+      "description": "A Markdown-based note taking system",
+      "kind": "static",
+      "source": "apps/notey",
+      "frontend_dir": ".",
+      "base_placeholder": "/__MUX__"
+    },
+    {
+    "name": "useful",
+    "title": "Useful",
+    "description": "A set of useful web utilities",
+    "kind": "static",
+    "source": "apps/useful",
+    "framework": "astro",
+    "frontend_dir": ".",
+    "base_placeholder": "/__MUX__"
+  },
+  {
+    "name": "planee",
+    "title": "Planee",
+    "description": "A kanban board-based project planning system",
+    "kind": "sync",
+    "source": "apps/planee",
+    "framework": "astro",
+    "backend_dir": "backend",
+    "frontend_dir": "frontend",
+    "base_placeholder": "/__MUX__",
+    "health_path": "/healthz",
+    "backup_path": "/backup",
+    "db_file": "planee.db",
+    "api_prefixes": [
+      "/sync/",
+      "/healthz",
+      "/backup"
+    ],
+    "env": {},
+    "idle_timeout": "30m",
+    "always_on": false,
+    "guarded_routes": []
+  }
   ]
 }

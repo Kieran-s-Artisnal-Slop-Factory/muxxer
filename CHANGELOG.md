@@ -1,3 +1,14 @@
+# 0.4.0 September 28th 2026
+
+## Features
+
+- Updated readerr to v0.5.0
+- updated local-sync-template to v0.2.0
+- Added [notey](https://github.com/Kieran-s-Artisnal-Slop-Factory/noteyl)
+- Added [useful](https://github.com/Kieran-s-Artisnal-Slop-Factory/useful)
+- Added [planee](https://github.com/Kieran-s-Artisnal-Slop-Factory/planee)
+
+
 # 0.3.1 August 30th 2026
 
 ## Features

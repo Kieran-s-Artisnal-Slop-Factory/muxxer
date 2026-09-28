@@ -14,3 +14,14 @@
 	path = apps/local-sync-template
 	url = https://github.com/Kieran-s-Artisnal-Slop-Factory/local-sync-template.git
 	branch = master
+[submodule "apps/notey"]
+	path = apps/notey
+	url = https://github.com/Kieran-s-Artisnal-Slop-Factory/notey
+[submodule "apps/useful"]
+	path = apps/useful
+	url = https://github.com/Kieran-s-Artisnal-Slop-Factory/useful
+	branch = master
+[submodule "apps/planee"]
+	path = apps/planee
+	url = https://github.com/Kieran-s-Artisnal-Slop-Factory/planee
+	branch = master
