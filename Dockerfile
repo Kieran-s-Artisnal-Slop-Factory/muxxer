@@ -162,7 +162,13 @@ RUN set -eu; \
             exit 1; \
         fi; \
         echo "==> $bin: GOARCH=$got ok"; \
-    done
+    done; \
+    # Only runtime/ leaves this stage, but everything written in this RUN is
+    # kept in its layer snapshot — once per platform, all at the same time, on
+    # a CI runner with ~14 GB free. node_modules and the build caches are most
+    # of that, so drop them in the same RUN that made them.
+    find apps -name node_modules -type d -prune -exec rm -rf {} +; \
+    rm -rf /root/.cache /root/.npm /tmp/*
 
 # -------------------------------------------------------------- final image
 #
